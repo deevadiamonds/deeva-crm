@@ -1,0 +1,58 @@
+# Deeva CRM — project notes for Claude
+
+Lead follow-up app for **Deeva Diamonds** (lab-grown diamond store, VIP Road, Raipur). Owner: Mayuresh Sisodiya (always
+"Sisodiya"; brand always "Deeva", never "Diva"). He talks in Hindi/Hinglish and is not a developer: he says what should
+change, Claude does code, test and deploy, then explains in plain Hindi what changed and what he must do himself.
+**All UI text is formal English** (his decision, 19 Dec 2026), British spelling, sentence case.
+
+**Completely separate from Deeva Orders and Team Kaam** (his decision, 19 Dec 2026): own repo, own Firebase project, own logins.
+
+## Where things live
+
+| What | Where |
+|---|---|
+| Repo | `github.com/deevadiamonds/deeva-crm`, branch `main`, public (code only; never customer data or tokens) |
+| Live app | https://deevadiamonds.github.io/deeva-crm/ — `.github/workflows/pages.yml` on push to `web/**` |
+| Firebase | project "Deeva CRM", ID `double-reef-462304-a9` (number 214978134434; an old empty Google Cloud project reused because the account hit its project limit). Spark plan. Auth Email/Password, Firestore `(default)` asia-south1. Web config in `web/config.js` |
+| Rules | `firestore.rules` — no CI deploy yet: paste into Firebase console → Firestore → Rules → Publish (done 19 Dec 2026 through Chrome) |
+| Clickable demo | claude.ai artifact https://claude.ai/artifact/KfGWjTU22rSMoKeKYseNWd (sample data; the app's look came from it) |
+
+## Roles (users/{uid}.role)
+
+| Role | Can |
+|---|---|
+| `owner` (Mayuresh, first setup) | everything: all leads, Team report, Customer data + **download**, Team (create logins, roles, turn off, set a new password), Messages (templates), **delete a lead** (reason required, recorded in `deleted/`) |
+| `manager` | all leads, assign / reassign, Review of closed leads (not his own closures), My report. No delete, no download, no team report, no logins |
+| `sales` | only their own leads (rules enforce it), add, call update, edit details, My report. No delete, no download |
+
+Owner's rules: only he creates logins and decides roles; only he deletes; only he has the whole-team report and downloads;
+everyone sees their own report ("My report"), which cannot be downloaded.
+
+## How it works
+
+- Every lead is entered by hand ("+ New lead"); one mobile number can exist once (`phones/{mobile}`).
+- A call cannot be saved without the next follow-up date; "Today" builds itself (overdue, new, due today, next 7 days).
+- Badge: new lead = Low; "details or designs shared" → Medium; visit booked / visited / token → High; Not interested → that
+  badge (reason required). The badge only rises automatically; it can be changed by hand (logged).
+- 6 calls with no answer → stage `pool` (No response). `lost` / `pool` go to Review (`review: pending` → `ok`, or sent back).
+  Red marks: never spoke yet Not interested, closed after 1 call, 6 calls within 5 days.
+- Speed: minutes from entry to first call counted in store hours 10:30–21:30 (`officeMin`), stored as `resp`.
+- WhatsApp: after every save the matching message template opens (`TPL`, editable by the owner in `config/templates.tpl`),
+  sent through `wa.me` for now.
+
+## Planned next (owner's decisions, 19 Dec 2026)
+
+1. WhatsApp Cloud API directly on **+91 92323 79918** (WhatsApp account "Deeva Diamonds", ID 1120666233639457, phone number
+   ID 1406704459185176 — NOT the AiSensy number 92016 61918, which stays for old-list broadcasts): incoming message → lead.
+   Needs Blaze plan + Cloud Functions + a Meta developer app. Check before connecting whether the phone's WhatsApp Business
+   app keeps working (coexistence) and tell the owner first.
+2. Chat screen + AI bot answering from the owner's FAQ, writing a summary remark (marked as AI) and raising the badge.
+3. Templates screen (submit to Meta for approval) + broadcast by badge (owner only).
+4. Import of the 367 leads from his Excel CRM; Instagram / Facebook DMs last.
+
+## Files and tests
+
+- `web/index.html` + `app.css` + `app.js` (the app; talks only to `window.CRM_BACKEND`) + `backend.js` (Firebase adapter) + `config.js`.
+- `tools/fake-backend.js` + `web/_test.html` + `tools/test_flow.js`: `node tools/test_flow.js` → `PASS` (setup, logins, roles,
+  isolation, badges, messages, review, reassign, download, delete, password reset, phone width). Run after every change.
+- Bump `?v=` in `index.html` when `app.js` / `app.css` change, so phones load the new files.

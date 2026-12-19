@@ -1,0 +1,75 @@
+rules_version = '2';
+// Deeva CRM — who can see and change what.
+//  owner   : Mayuresh — everything: all leads, team report, downloads, logins, message templates, delete
+//  manager : all leads (assign, review closed leads), never delete, never logins
+//  sales   : only their own leads; add, update, edit — never delete, never another person's lead
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function hasUser() { return signedIn() && exists(userDoc()); }
+    function me() { return get(userDoc()).data; }
+    function active() { return hasUser() && me().active == true; }
+    function isOwner() { return active() && me().role == 'owner'; }
+    function isBoss() { return active() && me().role in ['owner', 'manager']; }
+
+    // first setup: the first person becomes the owner, only once
+    match /config/admin {
+      allow get: if true;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(userDoc()).data.role == 'owner';
+      allow update, delete: if false;
+    }
+    // config/templates: WhatsApp message templates (owner edits, everyone reads)
+    match /config/{doc} {
+      allow read: if active();
+      allow write: if isOwner() && doc != 'admin';
+    }
+
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow read: if isBoss();
+      allow create: if isOwner()
+        || (signedIn() && uid == request.auth.uid
+            && !exists(/databases/$(database)/documents/config/admin)
+            && getAfter(/databases/$(database)/documents/config/admin).data.uid == request.auth.uid
+            && request.resource.data.role == 'owner' && request.resource.data.active == true);
+      allow update: if isOwner();
+      allow delete: if false;
+    }
+
+    // Login ID -> sign-in e-mail (needed before sign-in, so anyone may look one up; only the owner lists or writes)
+    match /logins/{loginId} {
+      allow get: if true;
+      allow list, write: if isOwner();
+    }
+
+    match /counters/{doc} {
+      allow read, write: if active();
+    }
+
+    // one doc per mobile number, so a number already with someone cannot be entered again
+    match /phones/{mobile} {
+      allow get: if active();
+      allow list: if isBoss();
+      allow create, update: if active();
+      allow delete: if isOwner() || (active() && resource.data.owner == request.auth.uid);
+    }
+
+    match /leads/{id} {
+      allow read: if isBoss() || (active() && resource.data.owner == request.auth.uid);
+      allow create: if isBoss() || (active() && request.resource.data.owner == request.auth.uid);
+      allow update: if isBoss()
+        || (active() && resource.data.owner == request.auth.uid && request.resource.data.owner == request.auth.uid);
+      allow delete: if isOwner();
+    }
+
+    // record of what the owner deleted, and why
+    match /deleted/{id} {
+      allow read, create: if isOwner();
+      allow update, delete: if false;
+    }
+  }
+}
