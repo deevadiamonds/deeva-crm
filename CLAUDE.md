@@ -13,7 +13,7 @@ change, Claude does code, test and deploy, then explains in plain Hindi what cha
 |---|---|
 | Repo | `github.com/deevadiamonds/deeva-crm`, branch `main`, public (code only; never customer data or tokens) |
 | Live app | https://deevadiamonds.github.io/deeva-crm/ — `.github/workflows/pages.yml` on push to `web/**` |
-| Firebase | project "Deeva CRM", ID `double-reef-462304-a9` (number 214978134434; an old empty Google Cloud project reused because the account hit its project limit). Spark plan. Auth Email/Password, Firestore `(default)` asia-south1. Web config in `web/config.js` |
+| Firebase | project "Deeva CRM", ID `double-reef-462304-a9` (number 214978134434; an old empty Google Cloud project reused because the account hit its project limit). **Blaze plan since 20 Dec 2026** (billing account "My Billing Account", the same one as Deeva Orders; 1 budget). Auth Email/Password, Firestore `(default)` asia-south1. Web config in `web/config.js` |
 | Rules | `firestore.rules` — no CI deploy yet: paste into Firebase console → Firestore → Rules → Publish (done 19 Dec 2026 through Chrome) |
 | Clickable demo | claude.ai artifact https://claude.ai/artifact/KfGWjTU22rSMoKeKYseNWd (sample data; the app's look came from it) |
 
