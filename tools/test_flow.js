@@ -15,7 +15,7 @@ const logout=async()=>{await act('account');await act('signOut');await p.waitFor
 const tabs=()=>p.$$eval('#tabs [data-act="tab"]',a=>a.map(x=>x.dataset.v).join(' '));
 // first setup -> owner
 await p.waitForSelector('#sEmail');await p.fill('#sEmail','owner@test.in');await p.fill('#sPw','secret1');await act('setup');await p.waitForSelector('#tabs');
-ok(await tabs()==='today leads cust team sales exp review data people msgs','owner tabs');
+ok(await tabs()==='today leads cust ask team sales exp review data people msgs','owner tabs');
 // logins
 await act('tab','[data-v="people"]');
 for(const [n,r,i] of [['Nishant','manager','nishant'],['Payal','sales','payal'],['Khushi','sales','khushi']]){await act('newUser');await p.fill('#uName',n);await p.selectOption('#uRole',r);await p.fill('#uId',i);await p.fill('#uPw','pass123');await act('saveUser');await p.waitForSelector('#modal:empty',{state:'attached'})}
@@ -24,7 +24,7 @@ ok((await T('#view')).includes('khushi'),'three logins created');
 await act('newUser');await p.fill('#uName','X');await p.fill('#uId','payal');await p.fill('#uPw','pass123');await act('saveUser');await p.waitForFunction(()=>document.querySelector('#uErr').textContent.includes('already taken'));await act('close');
 await logout();
 // sales adds leads
-await login('payal','pass123');ok(await tabs()==='today leads cust mine','sales tabs');
+await login('payal','pass123');ok(await tabs()==='today leads cust ask mine','sales tabs');
 const add=async(n,m)=>{await act('new');await p.fill('#nName',n);await p.fill('#nMob',m);await act('saveNew');await p.waitForFunction(()=>document.querySelector('#modal').textContent.includes('This is the message'));const t=await p.inputValue('#waTxt');await act('close');return t};
 const w=await add('Asha Verma','9000000001');ok(w.includes('Dear Asha Verma')&&w.includes('Payal')&&!w.includes('{'),'welcome message filled');
 await add('Bina Rao','9000000002');
@@ -52,11 +52,14 @@ await logout();
 // other sales person sees nothing of Payal
 await login('khushi','pass123');await act('tab','[data-v="leads"]');ok(!(await T('#view')).includes('Asha')&&(await T('#view')).includes('All 0'),'sales isolation');await logout();
 // manager: sees all, reviews, cannot delete or download
-await login('nishant','pass123');ok(await tabs()==='today leads cust mine sales exp review','manager tabs');
+await login('nishant','pass123');ok(await tabs()==='today leads cust ask mine sales exp review','manager tabs');
 await act('tab','[data-v="review"]');ok((await T('#view')).includes('Never spoke, yet marked Not interested'),'red mark shown');
 await act('rre');await p.waitForFunction(()=>document.querySelector('#view').textContent.includes('Awaiting review (0)'));ok(true,'manager sent it back');
 await act('tab','[data-v="leads"]');await p.fill('#q','Asha');await act('open');ok(await p.locator('[data-act="mode"][data-v="del"]').count()===0,'manager has no Delete');
 await p.selectOption('#reassign',{label:'Khushi'});await p.waitForFunction(()=>document.querySelector('#modal').textContent.includes('Payal to Khushi'));await act('close');ok(true,'reassigned');await logout();
+// Ask: ready questions
+await login('payal','pass123');await act('tab','[data-v="ask"]');ok(await p.locator('[data-act="ask"][data-v="nowork"]').count()===0&&await p.locator('[data-act="ask"][data-v="month"]').count()===0,'sales sees only own questions');await act('ask','[data-v="me"]');ok((await T('#askA')).includes('Performance points'),'my own performance answer');await logout();
+await login('nishant','pass123');await act('tab','[data-v="ask"]');await p.selectOption('#askD','7');await act('ask','[data-v="notconv"]');ok((await T('#view')).includes('not converted in the last 7 days')&&(await T('#askA')).includes('lead'),'ready question answered');await act('ask','[data-v="nowork"]');ok((await T('#askA')).includes('Points today'),'manager question');ok(await p.locator('[data-act="ask"][data-v="month"]').count()===0,'manager has no owner questions');await logout();
 // manager: sales tracker
 await login('nishant','pass123');await act('tab','[data-v="sales"]');await act('s-new');await p.fill('#xMob','9000000001');ok((await T('#xLead')).includes('DL-'),'sale finds the lead');
 ok(await p.inputValue('#xName')==='Asha Verma','customer name filled from the lead');await p.selectOption('#xExec',{label:'Payal'});await p.selectOption('#xCat','Earrings');await p.selectOption('#xType','mto');await p.fill('#xCt','2.5');await p.fill('#xG','4');await p.fill('#xTot','100000');await p.fill('#xDisc','10000');await p.fill('#xUpi','30000');await act('s-save');ok((await T('#xErr')).includes('where the client came from'),'source is required');await p.selectOption('#xSrc','lead');
@@ -84,6 +87,7 @@ await p.selectOption('#teamWho',{label:'Khushi'});ok((await T('#view')).includes
 await act('tab','[data-v="sales"]');await p.click('#view h3:has-text("Sales register") + .tbl tr:has-text("SL-00001") [data-act="s-open"]');await act('s-retundo');await p.waitForFunction(()=>!document.querySelector('#modal').textContent.includes('Returned on'));await act('close');await p.click('tr:has-text("Payal") [data-act="s-incpay"]');await p.waitForFunction(()=>[...document.querySelectorAll('#view tr')].some(r=>r.textContent.includes('Payal')&&r.textContent.includes('Paid ₹500')));ok(true,'owner marked incentive as paid');const [sd]=await Promise.all([p.waitForEvent('download'),act('s-dl')]);ok(fs.readFileSync(await sd.path(),'utf8').includes('SL-00001'),'owner sales download');
 await p.click('#view h3:has-text("Sales register") + .tbl tr:has-text("SL-00001") [data-act="s-open"]');await p.waitForSelector('#xCost');await p.fill('#xCost','70000');await act('s-save');await p.waitForFunction(()=>document.querySelector('#view').textContent.includes('Gross profit: ₹20,000'));ok((await T('#view')).includes('Net after expenses: -₹5,000'),'owner profit: gross 20,000 less expenses 25,000');
 await p.click('#view h3:has-text("Sales register") + .tbl tr:has-text("SL-00001") [data-act="s-open"]');await p.fill('#dWhy','test');await act('s-del');await p.waitForFunction(()=>!document.querySelector('#view').textContent.includes('SL-00001'));ok(true,'owner deleted a sale');
+await act('tab','[data-v="ask"]');await act('ask','[data-v="month"]');ok((await T('#askA')).includes('Net after expenses'),'owner month question');await act('ask','[data-v="inc"]');ok((await T('#askA')).includes('Incentive'),'owner incentive question');
 await act('tab','[data-v="msgs"]');await p.fill('#tp-na','Dear {name}, we missed you. {executive}');await act('tplSave','[data-v="na"]');await p.waitForFunction(()=>document.querySelector('#view').textContent.includes('(edited)'));ok(true,'template edited');
 await act('tab','[data-v="leads"]');await p.fill('#q','Bina');await act('open');await act('mode','[data-v="del"]');await act('dGo');await p.fill('#dReason','test entry');await act('dGo');await p.waitForFunction(()=>!document.querySelector('#view').textContent.includes('Bina'));ok(true,'owner deleted a lead');
 ok(await p.evaluate(()=>!!window.__fake.store['deleted/'+Object.keys(window.__fake.store).find(k=>k.startsWith('deleted/')).split('/')[1]]),'deletion recorded');

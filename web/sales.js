@@ -350,5 +350,5 @@ function watch(unsubs){
   unsubs.push(B.db.watchQuery('incPaid', boss ? [] : [['uid', '==', S.me.uid]], list => { S.incPaid = {}; list.forEach(x => S.incPaid[x.id] = x.data); render(); }, () => {}));
   if (isOwner()) unsubs.push(B.db.watchQuery('saleCosts', [], list => { S.costs = {}; list.forEach(x => S.costs[x.id] = x.data.cost); render(); }, () => {}));
 }
-return {view, expView, modalHtml, click, change, input, watch, mine, reset};
+return {view, expView, modalHtml, click, change, input, watch, mine, reset, api: {bal, returned, incOf, incStatus, agg, buyerList, TYPES}};
 };

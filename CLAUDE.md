@@ -71,8 +71,9 @@ everyone sees their own report ("My report"), which cannot be downloaded.
 - Team report "Why leads are being lost": leads that had reached Medium / High and are now Not interested (reason, last
   remark), and leads open 90+ days. Filter by executive.
 - Expenses tab is also the petty cash ledger: entry `kind` in / out, `from` petty / direct; running petty cash balance.
-- Owner asked (20 Dec) for an AI that answers questions about leads and reads remarks to set the badge: needs a server
-  (Blaze + Cloud Functions + an AI key kept in secrets, never in this public repo). Not built yet.
+- Tab "Ask" (everyone): ready questions (`ASK` in `app.js`, `who` = all / team / boss / owner) answered from the app's own
+  data, with a days choice (7 to 90). No AI: the owner decided against AI on 20 Dec 2026 ("AI मत डालो"). New questions = one
+  more entry in `ASK`.
 
 ## Planned next (owner's decisions, 19 Dec 2026)
 

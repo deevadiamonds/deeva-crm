@@ -350,6 +350,55 @@ function vMsgs(){
   <div style="margin-top:8px;display:flex;gap:6px"><button class="btn sm gold" data-act="tplSave" data-v="${k}">Save</button>${S.tpl[k] != null ? ` <button class="btn sm" data-act="tplReset" data-v="${k}">Back to the original</button>` : ''}</div></div>`).join('')}`;
 }
 
+/* ---------- Ask: ready questions, answered from the app's own data (no AI, no cost) ---------- */
+const lastTouch = l => l.logs.length ? l.logs[l.logs.length - 1].at : l.created;
+const lastCallTxt = l => { const a = l.logs.filter(x => CALLK.includes(x.out)); return a.length ? fmt(a[a.length - 1].at) : 'Never called'; };
+function askLeads(L){
+  const boss = isBoss();
+  return `<p class="sub"><b>${pl(L.length, 'lead')}</b>${L.length > 200 ? ' (first 200 shown)' : ''}</p><div class="tbl"><table><thead><tr><th>Lead</th>${boss ? '<th>Executive</th>' : ''}<th>Badge</th><th class="n">Days old</th><th class="n">Calls</th><th>Last call</th><th>Next follow-up</th><th>Last remark</th><th></th></tr></thead><tbody>
+  ${L.slice(0, 200).map(l => `<tr><td><b>${esc(l.name)}</b><br><span class="meta">${esc(l.no)} · ${esc(l.source || '')}</span></td>${boss ? `<td>${esc(l.ownerName)}</td>` : ''}<td>${l.stage === 'won' ? 'Customer' : BADGE[l.badge] || ''}</td><td class="n">${age(l)}</td><td class="n">${calls(l)}</td><td>${lastCallTxt(l)}</td><td>${l.next && ACTIVE.includes(l.stage) ? fmtS(l.next) + (dStr(l.next) < 0 ? ' <span class="chip bad">late</span>' : '') : '-'}</td><td>${esc(lastNote(l))}${l.reason ? ' <span class="meta">(' + esc(l.reason) + ')</span>' : ''}</td><td><button class="btn sm" data-act="open" data-id="${l.id}">Open</button></td></tr>`).join('') || `<tr><td colspan="9">No lead matches. Nothing to worry about here.</td></tr>`}
+  </tbody></table></div>`;
+}
+function askSales(L){
+  const A = SALES.api;
+  return `<p class="sub"><b>${pl(L.length, 'sale')}</b>, ${inr(L.reduce((t, x) => t + (Number(x.net) || 0), 0))} in all, ${inr(L.reduce((t, x) => t + A.bal(x), 0))} still to collect.</p><div class="tbl"><table><thead><tr><th>Date</th><th>Bill</th><th>Customer</th><th>Item</th><th>Executive</th><th class="n">Amount</th><th class="n">Balance</th><th>Delivery due</th></tr></thead><tbody>
+  ${L.slice(0, 200).map(x => `<tr><td>${fmtS(x.day)}</td><td>${esc(x.no)}</td><td><b>${esc(x.name)}</b><br><span class="meta">${esc(x.mobile || '')}</span></td><td>${esc(x.cat)}</td><td>${esc(x.execName)}</td><td class="n">${inr(x.net)}</td><td class="n">${A.bal(x) ? inr(A.bal(x)) : 'Paid'}</td><td>${x.delivered ? 'Delivered' : x.edd ? fmtS(x.edd) + (x.edd < isoPlus(0) ? ' <span class="chip bad">late</span>' : '') : 'No date'}</td></tr>`).join('') || '<tr><td colspan="8">Nothing here.</td></tr>'}
+  </tbody></table></div>`;
+}
+const actL = () => S.leads.filter(l => ACTIVE.includes(l.stage));
+const ASK = [
+  {k: 'today', who: 'all', q: 'Whom should I call today?', run: () => askLeads(actL().filter(l => l.next && dStr(l.next) <= 0).sort((a, b) => a.next < b.next ? -1 : 1))},
+  {k: 'overdue', who: 'all', q: 'Which follow-ups are overdue?', run: () => askLeads(S.leads.filter(overdue).sort((a, b) => a.next < b.next ? -1 : 1))},
+  {k: 'notconv', who: 'all', days: 1, q: 'Which leads have not converted in the last {d} days?', run: d => askLeads(actL().filter(l => age(l) >= d).sort((a, b) => a.created - b.created))},
+  {k: 'nocall', who: 'all', q: 'Which leads have never been called?', run: () => askLeads(actL().filter(l => calls(l) === 0).sort((a, b) => a.created - b.created))},
+  {k: 'noans', who: 'all', q: 'Which leads did not answer 3 or more times and were never spoken to?', run: () => askLeads(actL().filter(l => !connected(l) && l.logs.filter(x => x.out === 'na').length >= 3))},
+  {k: 'idle', who: 'all', days: 1, q: 'Which Medium and High leads were not touched in the last {d} days?', run: d => askLeads(actL().filter(l => (l.badge === 'high' || l.badge === 'med') && dAt(lastTouch(l)) <= -d).sort((a, b) => lastTouch(a) - lastTouch(b)))},
+  {k: 'visited', who: 'all', q: 'Who visited the store but has not bought yet?', run: () => askLeads(S.leads.filter(l => l.visited && l.stage !== 'won').sort((a, b) => lastTouch(b) - lastTouch(a)))},
+  {k: 'dropped', who: 'all', days: 1, q: 'Who showed interest and then said Not interested in the last {d} days?', run: d => askLeads(S.leads.filter(l => (l.stage === 'lost' || l.badge === 'ni') && peakOf(l) >= 1 && dAt(l.updatedAt || lastTouch(l)) >= -d).sort((a, b) => lastTouch(b) - lastTouch(a)))},
+  {k: 'me', who: 'team', q: 'How am I doing: points, sales, incentive and target?', run: () => pointsCard(S.me) + SALES.mine(S.me)},
+  {k: 'nowork', who: 'boss', q: 'Who worked on how many leads today, and who did nothing?', run: () => pointsTable()},
+  {k: 'overby', who: 'boss', q: 'Who has the most overdue follow-ups?', run: () => { const r = staff().map(u => { const L = S.leads.filter(l => l.owner === u.uid && overdue(l)); return {u, n: L.length, old: L.length ? Math.max(...L.map(l => -dStr(l.next))) : 0}; }).sort((a, b) => b.n - a.n);
+    return `<div class="tbl"><table><thead><tr><th>Name</th><th class="n">Overdue follow-ups</th><th class="n">Oldest one is late by (days)</th></tr></thead><tbody>${r.map(x => `<tr><td><b>${esc(x.u.name)}</b></td><td class="n">${x.n}</td><td class="n">${x.old || '-'}</td></tr>`).join('') || '<tr><td colspan="3">No team members yet.</td></tr>'}</tbody></table></div>`; }},
+  {k: 'deliver', who: 'boss', q: 'Which orders are still to be delivered?', run: () => askSales(S.sales.filter(x => !x.delivered && !SALES.api.returned(x)).sort((a, b) => (a.edd || '9') < (b.edd || '9') ? -1 : 1))},
+  {k: 'balance', who: 'boss', q: 'Which customers still have a balance to pay?', run: () => askSales(S.sales.filter(x => SALES.api.bal(x) > 0).sort((a, b) => SALES.api.bal(b) - SALES.api.bal(a)))},
+  {k: 'source', who: 'boss', days: 1, q: 'Where did the leads of the last {d} days come from, and how many bought?', run: d => { const L = S.leads.filter(l => age(l) <= d), r = SRC_LIST.map(s => { const a = L.filter(l => l.source === s); return {s, n: a.length, sp: a.filter(connected).length, v: a.filter(l => l.visited).length, w: a.filter(l => l.stage === 'won').length}; }).filter(x => x.n).sort((a, b) => b.n - a.n);
+    return `<p class="sub"><b>${pl(L.length, 'lead')}</b> entered.</p><div class="tbl"><table><thead><tr><th>Source</th><th class="n">Leads</th><th class="n">Spoken to</th><th class="n">Visited</th><th class="n">Bought</th></tr></thead><tbody>${r.map(x => `<tr><td>${esc(x.s)}</td><td class="n">${x.n}</td><td class="n">${x.sp}</td><td class="n">${x.v}</td><td class="n">${x.w}</td></tr>`).join('') || '<tr><td colspan="5">No leads in this period.</td></tr>'}</tbody></table></div>`; }},
+  {k: 'month', who: 'owner', q: 'How is this month: sales, expenses and profit?', run: () => { const ym = isoPlus(0).slice(0, 7), M = S.sales.filter(x => x.ym === ym && !SALES.api.returned(x)), A = SALES.api.agg(M), c = M.filter(x => S.costs[x.id] != null), gp = c.reduce((t, x) => t + (Number(x.net) || 0) - (Number(S.costs[x.id]) || 0), 0), ex = S.exp.filter(e => e.ym === ym && e.kind !== 'in').reduce((t, e) => t + (Number(e.amt) || 0), 0), sg = n => (n < 0 ? '-' : '') + inr(Math.abs(n));
+    return `<div class="kpis"><div class="kpi ok"><b>${inr(A.amt)}</b><span>Sales this month (${pl(A.n, 'bill')})</span></div><div class="kpi"><b>${Math.round(A.ct * 100) / 100} ct</b><span>Diamond weight sold</span></div><div class="kpi bad"><b>${inr(ex)}</b><span>Expenses</span></div><div class="kpi"><b>${sg(gp)}</b><span>Gross profit (cost entered on ${c.length} of ${A.n} bills)</span></div><div class="kpi ${gp - ex < 0 ? 'bad' : 'ok'}"><b>${sg(gp - ex)}</b><span>Net after expenses</span></div></div>`; }},
+  {k: 'inc', who: 'owner', q: 'How much incentive is to be paid this month, and to whom?', run: () => { const ym = isoPlus(0).slice(0, 7), M = S.sales.filter(x => x.ym === ym), sm = S.sm; S.sm = ym; const r = staff().map(u => ({u, i: SALES.api.incOf(u.uid, M)}));
+    const h = `<div class="tbl"><table><thead><tr><th>Person</th><th class="n">Own carats</th><th class="n">Team carats</th><th class="n">Incentive</th><th>Status</th></tr></thead><tbody>${r.map(x => `<tr><td><b>${esc(x.u.name)}</b></td><td class="n">${Math.round(x.i.own * 100) / 100}</td><td class="n">${Math.round(x.i.team * 100) / 100}</td><td class="n">${inr(x.i.amt)}</td><td>${SALES.api.incStatus(ym, x.u.uid, x.i.amt)}</td></tr>`).join('') || '<tr><td colspan="5">No team members yet.</td></tr>'}</tbody></table></div><p class="hint">To mark an incentive as paid, open the Sales tab.</p>`; S.sm = sm; return h; }},
+  {k: 'once', who: 'owner', days: 1, q: 'Which one-time buyers have not come back for more than {d} days?', run: d => { const L = SALES.api.buyerList().filter(b => b.n === 1 && dStr(b.last) <= -d).sort((a, b) => a.last < b.last ? -1 : 1);
+    return `<p class="sub"><b>${pl(L.length, 'customer')}</b>. The full list can be downloaded from the Sales tab.</p><div class="tbl"><table><thead><tr><th>Customer</th><th>City</th><th>Bought</th><th class="n">Amount</th><th>Last purchase</th></tr></thead><tbody>${L.slice(0, 200).map(b => `<tr><td><b>${esc(b.name)}</b><br><span class="meta">${esc(b.mobile || '')}</span></td><td>${esc(b.city || '')}</td><td>${esc(b.a[0].cat)}</td><td class="n">${inr(b.amt)}</td><td>${fmtS(b.last)}</td></tr>`).join('') || '<tr><td colspan="5">No such customer.</td></tr>'}</tbody></table></div>`; }}
+];
+function vAsk(){
+  const mine = ASK.filter(x => x.who === 'all' || (x.who === 'team' && !isOwner()) || (x.who === 'boss' && isBoss()) || (x.who === 'owner' && isOwner()));
+  const d = S.askD || 30, cur = mine.find(x => x.k === S.askQ), txt = x => x.q.replace('{d}', d);
+  return `<h2>Ask</h2><p class="sub">Choose a question. The answer is made at once from the entries in this app${isBoss() ? '' : ', from your own leads only'}.</p>
+  <div class="filters"><label for="askD" class="meta">Number of days, for the questions that use it</label> <select id="askD">${[7, 15, 30, 60, 90].map(n => `<option value="${n}" ${d === n ? 'selected' : ''}>${n} days</option>`).join('')}</select></div>
+  <div class="filters" style="align-items:stretch">${mine.map(x => `<button class="btn${cur === x ? ' gold' : ''}" data-act="ask" data-v="${x.k}" style="text-align:left;white-space:normal">${esc(txt(x))}</button>`).join('')}</div>
+  ${cur ? `<div class="box" style="background:var(--gold-soft)"><span class="meta">You asked</span><br><b>${esc(txt(cur))}</b></div><div id="askA">${cur.run(d)}</div>` : '<div class="box">The answer will appear here.</div>'}`;
+}
+
 /* ---------- modals ---------- */
 const lead = () => M && S.leads.find(l => l.id === M.id);
 function drawModal(){
@@ -544,12 +593,12 @@ function render(){
     <div class="wrap"><div class="tabs" role="tablist" id="tabs"></div><main id="view"></main></div><div id="modal"></div><div id="toast" class="toast" hidden></div>`;
   $('#acctBtn').textContent = S.me.name + ' · ' + ROLES[S.me.role];
   const pn = S.leads.filter(l => l.review === 'pending').length;
-  const tabs = [['today','Today'],['leads','Leads'],['cust','Customers']].concat(isOwner() ? [['team','Team report']] : [['mine','My report']], isBoss() ? [['sales','Sales'],['exp','Expenses'],['review','Review (' + pn + ')']] : [], isOwner() ? [['data','Customer data'],['people','Team'],['msgs','Messages']] : []);
+  const tabs = [['today','Today'],['leads','Leads'],['cust','Customers'],['ask','Ask']].concat(isOwner() ? [['team','Team report']] : [['mine','My report']], isBoss() ? [['sales','Sales'],['exp','Expenses'],['review','Review (' + pn + ')']] : [], isOwner() ? [['data','Customer data'],['people','Team'],['msgs','Messages']] : []);
   if (!tabs.some(t => t[0] === S.tab)) S.tab = 'today';
   $('#tabs').innerHTML = tabs.map(([k, t]) => `<button class="tab" role="tab" data-act="tab" data-v="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
   const ae = document.activeElement, keep = ae && ae.id === 'q' ? ae.selectionStart : null;
   const typing = ae && ae.id && (ae.id.startsWith('tp-') || ae.id.startsWith('tg-') || ae.id.startsWith('ex-'));
-  if (!typing) $('#view').innerHTML = {today: vToday, leads: vLeads, cust: vCust, team: vTeam, mine: () => vPerson(S.me, true), review: vReview, sales: SALES.view, exp: SALES.expView, data: vData, people: vPeople, msgs: vMsgs}[S.tab]();
+  if (!typing) $('#view').innerHTML = {today: vToday, leads: vLeads, cust: vCust, team: vTeam, mine: () => vPerson(S.me, true), review: vReview, ask: vAsk, sales: SALES.view, exp: SALES.expView, data: vData, people: vPeople, msgs: vMsgs}[S.tab]();
   if (keep != null && $('#q')) { $('#q').focus(); $('#q').setSelectionRange(keep, keep); }
 }
 function stopWatch(){ unsubs.forEach(u => { try { u(); } catch (e) {} }); unsubs = []; }
@@ -563,7 +612,7 @@ function startWatch(){
 }
 let meUnsub = null, watchRole = '';
 B.auth.onChange(async u => {
-  S.auth = u; stopWatch(); if (meUnsub) { meUnsub(); meUnsub = null; } S.me = null; S.leads = []; S.users = []; watchRole = ''; M = null; S.q = ''; S.badgeF = 'all'; S.whoF = 'all'; S.teamWho = 'all'; S.dataG = ''; SALES.reset();
+  S.auth = u; stopWatch(); if (meUnsub) { meUnsub(); meUnsub = null; } S.me = null; S.leads = []; S.users = []; watchRole = ''; M = null; S.q = ''; S.badgeF = 'all'; S.whoF = 'all'; S.teamWho = 'all'; S.dataG = ''; S.askQ = ''; SALES.reset();
   $('#app').innerHTML = '';
   if (!u) { S.phase = 'loading'; render(); try { const a = await B.db.get('config/admin'); S.phase = a.exists ? 'login' : 'setup'; } catch (e) { S.phase = 'login'; } return render(); }
   S.phase = 'loading'; render();
@@ -593,6 +642,7 @@ document.addEventListener('click', async e => {
   if (a === 'new') { M = {kind: 'new'}; return drawModal(); }
   if (a === 'account') { M = {kind: 'account'}; return drawModal(); }
   if (a === 'bf') { S.badgeF = v; return render(); }
+  if (a === 'ask') { S.askQ = v; return render(); }
   if (a === 'person') { S.teamWho = v; render(); return scrollTo(0, 0); }
   if (a === 'grp') { S.dataG = v; return render(); }
   if (a === 'dl') { if (!isOwner()) return; const list = v === 'all' ? S.leads : S.leads.filter(l => group(l) === v); download('Deeva-leads-' + (v === 'all' ? 'all' : GROUPS[v].t.replace(/ /g, '-')) + '-' + isoPlus(0) + '.csv', csvOf(list)); return toast('Downloaded ' + list.length + (list.length === 1 ? ' lead.' : ' leads.')); }
@@ -661,6 +711,7 @@ document.addEventListener('change', e => {
   if (SALES.change(t)) return;
   if (t.id === 'whoF') { S.whoF = t.value; render(); }
   else if (t.id === 'teamWho') { S.teamWho = t.value; render(); }
+  else if (t.id === 'askD') { S.askD = Number(t.value); render(); }
   else if (t.id === 'teamDrop') { S.teamDrop = t.value; render(); }
   else if (t.id === 'fReason') { form.reason = t.value; drawModal(); }
   else if (t.id === 'waTpl' && l) { form.tpl = t.value; $('#waTxt').value = fill(t.value, l); }
