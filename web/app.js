@@ -22,7 +22,7 @@ const PRODUCTS = ['Solitaire ring','Diamond studs','Tennis bracelet','Necklace',
 const STAGES = {new:'New',contacted:'Contacted',interested:'Interested',visit:'Store visit',nego:'Negotiation',later:'Later',won:'Purchased',lost:'Not interested',pool:'No response'};
 const ACTIVE = ['new','contacted','interested','visit','nego','later'];
 const BADGE = {low:'Low',med:'Medium',high:'High',ni:'Not interested'}, RANK = {low:0,med:1,high:2};
-const CALLK = ['na','cb','info','vb','vd','tk','later'], CONN = ['cb','info','vb','vd','tk','later','won'];
+const CALLK = ['na','cb','info','vb','vd','tk','later','imp'], CONN = ['cb','info','vb','vd','tk','later','won','imp'];   /* imp = spoke, from the old Excel record */
 const OUT = {
   na:{t:'No answer',next:1},
   cb:{t:'Asked to call back',next:1,stage:'contacted'},
@@ -34,7 +34,7 @@ const OUT = {
   won:{t:'Purchased',close:1},
   lost:{t:'Not interested',close:1}
 };
-const EXTRA = {reopen:'Sent back to calling',ok:'Review: closure accepted',badge:'Badge changed',edit:'Details changed',assign:'Lead reassigned',wa:'WhatsApp message opened'};
+const EXTRA = {imp:'Spoke to the customer (old Excel record)',reopen:'Sent back to calling',ok:'Review: closure accepted',badge:'Badge changed',edit:'Details changed',assign:'Lead reassigned',wa:'WhatsApp message opened'};
 const ot = k => (OUT[k] || {t: EXTRA[k] || k}).t;
 const REASONS = ['Price too high','Wants a natural diamond','Bought elsewhere','Did not like the designs','Family did not agree','Wrong number / not an enquiry'];
 
@@ -199,7 +199,7 @@ function pointsTable(){
 }
 /* leads that rose to Medium or High and then became Not interested, and leads open for 90 days or more */
 const peakOf = l => l.logs.reduce((m, x) => Math.max(m, RANK[(OUT[x.out] || {}).badge] || 0), 0);
-const lastNote = l => { const a = l.logs.filter(x => x.note && OUT[x.out]); return a.length ? a[a.length - 1].note : (l.firstNote || ''); };
+const lastNote = l => { const a = l.logs.filter(x => x.note && (OUT[x.out] || x.out === 'imp')); return a.length ? a[a.length - 1].note : (l.firstNote || ''); };
 function lostTables(){
   const who = S.teamDrop || '', f = l => !who || l.owner === who;
   const drop = S.leads.filter(l => (l.stage === 'lost' || l.badge === 'ni') && peakOf(l) >= 1 && f(l)).sort((x, y) => y.updatedAt - x.updatedAt);
