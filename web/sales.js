@@ -9,9 +9,11 @@ const KTS = ['9KT','14KT','18KT','22KT','925 Silver','Platinum'];
 const COLORS = ['Yellow','Rose','White','Dual tone'];
 const SHAPES = ['Round','Oval','Pear','Emerald','Princess','Cushion','Marquise','Heart','Radiant','Mixed','Other'];
 const MODES = ['UPI','Cash','Card','Bank transfer','Cheque','Old gold exchange'];
-const FKEYS = {exec: 'Executive', cat: 'Category', type: 'Sale type', kt: 'Gold', shape: 'Diamond shape', city: 'City'};
+const SRCS = {lead: 'Lead (advertisement or enquiry)', walkin: 'Walk-in', visit: 'Direct store visit', own: "Executive's own contact", ref: 'Other reference', owner: "Owner's reference (no incentive)"};
+const RATE = 200, MRATE = 100;      /* incentive in rupees per carat: the seller, and the manager on a sales executive's sale */
+const FKEYS = {src: 'Client came from', exec: 'Executive', cat: 'Category', type: 'Sale type', kt: 'Gold', shape: 'Diamond shape', city: 'City'};
 
-function reset(){ S.sales = []; S.targets = {}; S.costs = {}; S.sm = isoPlus(0).slice(0, 7); S.sf = {exec:'', cat:'', type:'', kt:'', shape:'', city:''}; }
+function reset(){ S.sales = []; S.targets = {}; S.costs = {}; S.sm = isoPlus(0).slice(0, 7); S.tp = 'm'; S.buy = 'repeat'; S.sf = {src:'', exec:'', cat:'', type:'', kt:'', shape:'', city:''}; }
 reset();
 let busy = false;
 const num = v => Number(v) || 0;
@@ -27,6 +29,30 @@ const daysIn = ym => { const [y, m] = ym.split('-').map(Number); return new Date
 const match = s => Object.keys(S.sf).every(k => !S.sf[k] || String(s[k] || '') === S.sf[k]);
 const agg = a => ({amt: a.reduce((t, s) => t + num(s.net), 0), ct: a.reduce((t, s) => t + num(s.dWt), 0), g: a.reduce((t, s) => t + num(s.gWt), 0), pcs: a.reduce((t, s) => t + (num(s.qty) || 1), 0), n: a.length});
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const elig = s => !returned(s) && !!s.src && s.src !== 'owner';
+function incOf(uid, list){
+  const own = list.filter(s => elig(s) && s.exec === uid).reduce((t, s) => t + num(s.dWt), 0), team = list.filter(s => elig(s) && s.mgr === uid && s.exec !== uid).reduce((t, s) => t + num(s.dWt), 0);
+  return {own, team, amt: Math.round(own * RATE + team * MRATE)};
+}
+/* target periods: month, and quarter / half year / year of the financial year (April to March) */
+function period(tp, ym){
+  const [y, m] = ym.split('-').map(Number), fy = m >= 4 ? y : y - 1, k = (m + 8) % 12, p2 = n => String(n).padStart(2, '0');
+  const span = (k0, len) => { const a = new Date(fy, 3 + k0, 1), b = new Date(fy, 3 + k0 + len, 0); return {from: a.getFullYear() + '-' + p2(a.getMonth() + 1) + '-01', to: b.getFullYear() + '-' + p2(b.getMonth() + 1) + '-' + p2(b.getDate()), lab: MON[a.getMonth()].slice(0, 3) + ' to ' + MON[b.getMonth()].slice(0, 3) + ' ' + b.getFullYear()}; };
+  const fyl = fy + '-' + String(fy + 1).slice(2);
+  if (tp === 'q') { const q = Math.floor(k / 3); return Object.assign({id: 'FY' + fy + '-Q' + (q + 1), name: 'Quarter ' + (q + 1) + ' of ' + fyl}, span(q * 3, 3)); }
+  if (tp === 'h') { const h = Math.floor(k / 6); return Object.assign({id: 'FY' + fy + '-H' + (h + 1), name: (h ? 'Second' : 'First') + ' half of ' + fyl}, span(h * 6, 6)); }
+  if (tp === 'y') return Object.assign({id: 'FY' + fy, name: 'Year ' + fyl}, span(0, 12));
+  return {id: ym, name: ymName(ym), from: ym + '-01', to: ym + '-' + p2(daysIn(ym)), lab: ''};
+}
+const inPer = (s, pr) => !returned(s) && s.day >= pr.from && s.day <= pr.to;
+function left(pr){ const t = isoPlus(0); if (t > pr.to) return 0; const a = t < pr.from ? pr.from : t; return Math.round((new Date(pr.to + 'T00:00') - new Date(a + 'T00:00')) / 864e5) + 1; }
+function track(a, t, pr){       /* a = done {amt, ct}, t = target {amt, ct} */
+  const dl = left(pr), wk = Math.max(1, dl / 7), parts = [], need = [];
+  if (t.ct) { const r = Math.max(0, t.ct - a.ct); parts.push(ct(r)); if (r && dl) need.push(ct(r / wk)); }
+  if (t.amt) { const r = Math.max(0, t.amt - a.amt); parts.push(inr(r)); if (r && dl) need.push(inr(Math.round(r / wk))); }
+  const p = t.ct ? pct(a.ct, t.ct) : t.amt ? pct(a.amt, t.amt) : null;
+  return {p, rem: parts.join(' · '), need: need.join(' · '), dl};
+}
 function groupBy(a, key, label){
   const m = {}; a.forEach(s => { const k = String(s[key] || 'Not entered'); (m[k] = m[k] || []).push(s); });
   return Object.entries(m).map(([k, v]) => Object.assign({label: label ? label(k) : k}, agg(v))).sort((x, y) => y.amt - x.amt);
@@ -42,7 +68,8 @@ const execName = uid => { const u = S.users.find(x => x.uid === uid); return u ?
 
 /* ---------- dashboard ---------- */
 function view(){
-  const ym = S.sm, all = S.sales.filter(match), M = all.filter(s => s.ym === ym), P = all.filter(s => s.ym === shift(ym, -1));
+  const ym = S.sm, all = S.sales.filter(match), Mall = all.filter(s => s.ym === ym), M = Mall.filter(s => !returned(s)), P = all.filter(s => s.ym === shift(ym, -1) && !returned(s));
+  const MU = S.sales.filter(s => s.ym === ym);
   const A = agg(M), AP = agg(P);
   const rec = all.reduce((t, s) => t + pays(s).filter(p => (p.day || '').startsWith(ym)).reduce((x, p) => x + num(p.amt), 0), 0);
   const modeRows = MODES.map(md => ({md, amt: all.reduce((t, s) => t + pays(s).filter(p => p.mode === md && (p.day || '').startsWith(ym)).reduce((x, p) => x + num(p.amt), 0), 0)})).filter(r => r.amt);
@@ -58,10 +85,10 @@ function view(){
   const cost = isOwner() ? M.filter(s => S.costs[s.id] != null) : [];
   const profit = cost.reduce((t, s) => t + num(s.net) - num(S.costs[s.id]), 0);
   const execRows = staff().map(u => { const a = agg(M.filter(s => s.exec === u.uid)), p = agg(P.filter(s => s.exec === u.uid)), t = tgtOf(ym, u.uid); return {u, a, p, t}; });
-  return `<h2>Sales</h2><p class="sub">The manager enters every sale and decides which executive it belongs to. All figures below follow the month and the filters chosen.</p>
+  return `<h2>Sales</h2><p class="sub">The manager enters every sale and decides which executive it belongs to. Figures follow the month and the filters chosen. A returned sale is not counted in sales, targets or incentive.</p>
   <div class="filters"><button class="btn sm" data-act="s-prev" aria-label="Previous month">‹</button><b style="min-width:150px;text-align:center">${ymName(ym)}</b><button class="btn sm" data-act="s-next" aria-label="Next month">›</button>
     <button class="btn gold" data-act="s-new">+ New sale</button>${isOwner() ? `<button class="btn sm" data-act="s-dl">Download this month</button>` : ''}</div>
-  <div class="filters">${opt('exec', staff().map(u => u.uid), execName)}${opt('cat', CATS)}${opt('type', Object.keys(TYPES), k => TYPES[k])}${opt('kt', KTS)}${opt('shape', SHAPES)}${opt('city', uniq('city'))}${filtered ? `<button class="btn sm" data-act="s-clear">Clear filters</button>` : ''}</div>
+  <div class="filters">${opt('src', Object.keys(SRCS), k => SRCS[k].replace(' (no incentive)', ''))}${opt('exec', staff().map(u => u.uid), execName)}${opt('cat', CATS)}${opt('type', Object.keys(TYPES), k => TYPES[k])}${opt('kt', KTS)}${opt('shape', SHAPES)}${opt('city', uniq('city'))}${filtered ? `<button class="btn sm" data-act="s-clear">Clear filters</button>` : ''}</div>
   <div class="kpis">
     <div class="kpi ok"><b>${inr(A.amt)}</b><span>Sales (${pl(A.n, 'bill')}, ${pl(A.pcs, 'piece')})</span></div>
     <div class="kpi"><b>${ct(A.ct)}</b><span>Diamond weight sold</span></div>
@@ -81,15 +108,16 @@ function view(){
   </tbody></table></div>
   <div class="grid2">${tbl('Category', groupBy(M, 'cat'), A.amt)}${tbl('Sale type', groupBy(M, 'type', k => TYPES[k] || k), A.amt)}</div>
   <div class="grid2">${tbl('Gold', groupBy(M, 'kt'), A.amt)}${tbl('Diamond shape', groupBy(M, 'shape'), A.amt)}</div>
-  <div class="grid2">${tbl('City', groupBy(M, 'city'), A.amt)}
+  <div class="grid2">${tbl('City', groupBy(M, 'city'), A.amt)}${tbl('Client came from', groupBy(M, 'src', k => (SRCS[k] || k).replace(' (no incentive)', '')), A.amt)}</div>
+  <div class="grid2">${incCard(MU, ym)}
     <div><h3>Money received this month, by mode</h3><div class="tbl"><table><thead><tr><th>Mode</th><th class="n">Received</th><th class="n">Share</th></tr></thead><tbody>
     ${modeRows.map(r => `<tr><td>${r.md}</td><td class="n">${inr(r.amt)}</td><td class="n">${pct(r.amt, rec)}%</td></tr>`).join('') || '<tr><td colspan="3">Nothing received yet.</td></tr>'}</tbody></table></div></div></div>
   <h3>Orders still to deliver (${pendDel.length})</h3>${reg(pendDel, 'Everything has been delivered.', true)}
   <h3>Sales returns in ${ymName(ym)} (${rets.length})</h3>
   <div class="tbl"><table><thead><tr><th>Customer</th><th>Item</th><th>Executive</th><th>Returned on</th><th class="n">Refund</th><th>Reason</th><th></th></tr></thead><tbody>
   ${rets.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.cat)}</td><td>${esc(s.execName)}</td><td>${fmtS(s.ret.day)}</td><td class="n">${inr(s.ret.amt)}</td><td>${esc(s.ret.kind === 'exchange' ? 'Exchange. ' : '')}${esc(s.ret.reason)}</td><td><button class="btn sm" data-act="s-open" data-id="${s.id}">Open</button></td></tr>`).join('') || '<tr><td colspan="7">No returns this month.</td></tr>'}</tbody></table></div>
-  <h3>Sales register: ${ymName(ym)} (${M.length})</h3>${reg(M.slice().sort((x, y) => x.day < y.day ? 1 : -1), 'No sales entered for this month yet. Use "+ New sale".')}
-  ${targetsCard(ym)}`;
+  <h3>Sales register: ${ymName(ym)} (${Mall.length})</h3>${reg(Mall.slice().sort((x, y) => x.day < y.day ? 1 : -1), 'No sales entered for this month yet. Use "+ New sale".')}
+  ${targetsCard(ym)}${buyers()}`;
 }
 function reg(a, empty, showEdd){
   return `<div class="tbl"><table><thead><tr><th>Date</th><th>Bill</th><th>Customer</th><th>Item</th><th>Executive</th><th class="n">Carats</th><th class="n">Amount</th><th class="n">Balance</th><th>${showEdd ? 'Delivery due' : 'Status'}</th><th></th></tr></thead><tbody>
@@ -98,28 +126,54 @@ function reg(a, empty, showEdd){
   <td><button class="btn sm" data-act="s-open" data-id="${s.id}">Open</button></td></tr>`).join('') || `<tr><td colspan="10">${empty}</td></tr>`}
   </tbody></table></div>`;
 }
+function incCard(L, ym){
+  const rows = staff().map(u => ({u, i: incOf(u.uid, L)})), tot = rows.reduce((t, r) => t + r.i.amt, 0);
+  return `<div><h3>Incentive for ${ymName(ym)}</h3><div class="tbl"><table><thead><tr><th>Person</th><th class="n">Own carats</th><th class="n">Team carats</th><th class="n">Incentive</th></tr></thead><tbody>
+  ${rows.map(r => `<tr><td><b>${esc(r.u.name)}</b></td><td class="n">${r2(r.i.own)}</td><td class="n">${r.u.role === 'manager' ? r2(r.i.team) : '-'}</td><td class="n"><b>${inr(r.i.amt)}</b></td></tr>`).join('') || '<tr><td colspan="4">No team members yet.</td></tr>'}
+  <tr><td>Total</td><td></td><td></td><td class="n"><b>${inr(tot)}</b></td></tr></tbody></table></div>
+  <p class="hint">${inr(RATE)} per carat to the person who made the sale; ${inr(MRATE)} per carat more to the manager on a sales executive's sale. Owner's reference and returned sales earn no incentive. Not affected by the filters.</p></div>`;
+}
 function targetsCard(ym){
-  const T = tgt(ym), st = T.store || {};
-  const canStore = isOwner(), canRow = u => isOwner() || (u.role === 'sales');
-  const inp = (id, val, on) => `<input id="${id}" type="number" min="0" value="${val || ''}" ${on ? '' : 'disabled'} style="width:120px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px 8px">`;
-  return `<h3>Targets for ${ymName(ym)}</h3>
-  <p class="sub">The owner sets the store target and the manager's target. The manager gives each sales executive a target. A target can be in rupees, in carats, or both.</p>
-  <div class="tbl"><table><thead><tr><th>For</th><th>Sales target (₹)</th><th>Carat target</th></tr></thead><tbody>
-  <tr><td><b>Whole store</b></td><td>${inp('tg-store-amt', st.amt, canStore)}</td><td>${inp('tg-store-ct', st.ct, canStore)}</td></tr>
-  ${staff().map(u => { const t = tgtOf(ym, u.uid); return `<tr><td>${esc(u.name)} <span class="meta">${u.role === 'manager' ? 'Manager' : 'Sales'}</span></td><td>${inp('tg-' + u.uid + '-amt', t.amt, canRow(u))}</td><td>${inp('tg-' + u.uid + '-ct', t.ct, canRow(u))}</td></tr>`; }).join('')}
+  const pr = period(S.tp, ym), T = S.targets[pr.id] || {}, st = T.store || {}, L = S.sales.filter(s => inPer(s, pr)), dl = left(pr);
+  const inp = (id, val, on) => `<input id="${id}" type="number" min="0" value="${val || ''}" ${on ? '' : 'disabled'} aria-label="Target" style="width:104px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px 8px">`;
+  const row = (label, key, t, a, on) => { const k = track(a, t, pr); return `<tr><td>${label}</td><td>${inp('tg-' + key + '-ct', t.ct, on)}</td><td>${inp('tg-' + key + '-amt', t.amt, on)}</td><td class="n">${ct(a.ct)}<br><span class="meta">${inr(a.amt)}</span></td><td class="n">${k.p == null ? '-' : k.rem}</td><td class="n">${k.p == null ? '-' : `<span class="chip ${k.p >= 100 ? 'ok' : 'warn'}">${k.p}%</span>`}</td><td class="n">${k.p == null ? '-' : k.p >= 100 ? 'Target met' : k.need || 'Period over'}</td></tr>`; };
+  const by = T.by || {}, sumCt = staff().reduce((t, u) => t + num((by[u.uid] || {}).ct), 0);
+  return `<h3>Targets and progress</h3>
+  <p class="sub">The owner sets the store target. The manager divides it: how much he will sell himself and how much each sales executive will sell. Any target can be changed later. Quarters and years follow the financial year (April to March).</p>
+  <div class="filters"><select id="sTp" aria-label="Target period">${[['m', 'Monthly'], ['q', 'Quarterly'], ['h', 'Half yearly'], ['y', 'Yearly']].map(([k, t]) => `<option value="${k}" ${S.tp === k ? 'selected' : ''}>${t}</option>`).join('')}</select><b>${pr.name}</b>${pr.lab ? `<span class="meta">${pr.lab}</span>` : ''}<span class="meta">${dl ? pl(dl, 'day') + ' left' : 'Period over'}</span></div>
+  <div class="tbl"><table><thead><tr><th>For</th><th>Carat target</th><th>Sales target (₹)</th><th class="n">Done</th><th class="n">Still to do</th><th class="n">Done %</th><th class="n">Needed per week</th></tr></thead><tbody>
+  ${row('<b>Whole store</b>', 'store', st, agg(L), isOwner())}
+  ${staff().map(u => row(esc(u.name) + ` <span class="meta">${u.role === 'manager' ? 'Manager' : 'Sales'}</span>`, u.uid, by[u.uid] || {}, agg(L.filter(s => s.exec === u.uid)), true)).join('')}
   </tbody></table></div>
+  ${st.ct ? `<p class="hint">Individual carat targets add up to ${ct(sumCt)} against the store target of ${ct(st.ct)}${sumCt < st.ct ? ': ' + ct(st.ct - sumCt) + ' not yet given to anyone' : ''}.</p>` : ''}
   <div style="margin-top:8px"><button class="btn gold" data-act="s-tgt">Save targets</button></div>`;
+}
+function buyerList(){
+  const m = {}; S.sales.filter(s => !returned(s)).forEach(s => { const k = s.mobile || ('n:' + String(s.name).toLowerCase()); (m[k] = m[k] || []).push(s); });
+  return Object.values(m).map(a => { a.sort((x, y) => x.day < y.day ? 1 : -1); return {name: a[0].name, mobile: a[0].mobile, city: a[0].city, n: a.length, amt: a.reduce((t, s) => t + num(s.net), 0), ct: a.reduce((t, s) => t + num(s.dWt), 0), last: a[0].day, a}; });
+}
+function buyers(){
+  const all = buyerList(), rp = all.filter(b => b.n > 1), on = all.filter(b => b.n === 1), L = (S.buy === 'repeat' ? rp : on).sort((x, y) => y.n - x.n || y.amt - x.amt);
+  return `<h3>Buyers: repeat and one-time</h3>
+  <div class="filters"><select id="sBuy" aria-label="Buyers"><option value="repeat" ${S.buy === 'repeat' ? 'selected' : ''}>Repeat buyers (${rp.length})</option><option value="once" ${S.buy === 'once' ? 'selected' : ''}>One-time buyers (${on.length})</option></select>${isOwner() ? `<button class="btn sm" data-act="s-buydl">Download this list</button>` : ''}<span class="meta">All months. A customer is matched by mobile number.</span></div>
+  <div class="tbl"><table><thead><tr><th>Customer</th><th>City</th><th class="n">Purchases</th><th class="n">Total</th><th class="n">Carats</th><th>Last purchase</th><th>History</th></tr></thead><tbody>
+  ${L.slice(0, 300).map(b => `<tr><td><b>${esc(b.name)}</b><br><span class="meta">${esc(b.mobile || '')}</span></td><td>${esc(b.city || '')}</td><td class="n">${b.n}</td><td class="n">${inr(b.amt)}</td><td class="n">${r2(b.ct)}</td><td>${fmtS(b.last)}</td><td>${b.a.map(s => `${fmtS(s.day)} · ${esc(s.cat)} · ${inr(s.net)}`).join('<br>')}</td></tr>`).join('') || `<tr><td colspan="7">${S.buy === 'repeat' ? 'No customer has bought a second time yet.' : 'No one-time buyers.'}</td></tr>`}
+  </tbody></table></div>`;
 }
 
 /* for "My report" and the owner's report of one person */
 function mine(u){
-  const ym = isoPlus(0).slice(0, 7), a = agg(S.sales.filter(s => s.exec === u.uid && s.ym === ym)), p = agg(S.sales.filter(s => s.exec === u.uid && s.ym === shift(ym, -1))), t = tgtOf(ym, u.uid);
+  const ym = isoPlus(0).slice(0, 7), mineS = S.sales.filter(s => s.exec === u.uid && !returned(s)), a = agg(mineS.filter(s => s.ym === ym)), p = agg(mineS.filter(s => s.ym === shift(ym, -1))), inc = incOf(u.uid, S.sales.filter(s => s.ym === ym));
+  const rows = [['m', 'This month'], ['q', 'This quarter'], ['h', 'This half year'], ['y', 'This year']].map(([tp, lab]) => { const pr = period(tp, ym), t = ((S.targets[pr.id] || {}).by || {})[u.uid] || {}, d = agg(mineS.filter(s => inPer(s, pr))), k = track(d, t, pr);
+    return `<tr><td><b>${lab}</b><br><span class="meta">${pr.name}</span></td><td class="n">${t.ct ? ct(t.ct) : ''}${t.ct && t.amt ? '<br>' : ''}${t.amt ? inr(t.amt) : ''}${k.p == null ? 'Not set' : ''}</td><td class="n">${ct(d.ct)}<br><span class="meta">${inr(d.amt)}</span></td><td class="n">${k.p == null ? '-' : k.rem}</td><td class="n">${k.p == null ? '-' : `<span class="chip ${k.p >= 100 ? 'ok' : 'warn'}">${k.p}%</span>`}</td><td class="n">${k.p == null ? '-' : k.p >= 100 ? 'Target met' : k.need}</td></tr>`; }).join('');
   return `<h3>Sales in ${ymName(ym)}</h3><div class="kpis">
     <div class="kpi ok"><b>${inr(a.amt)}</b><span>Sales this month (${pl(a.pcs, 'piece')})</span></div>
     <div class="kpi"><b>${ct(a.ct)}</b><span>Diamond weight this month</span></div>
     <div class="kpi"><b>${inr(p.amt)}</b><span>Last month (${ct(p.ct)})</span></div>
-    <div class="kpi"><b>${t.amt ? pct(a.amt, t.amt) + '%' : t.ct ? pct(a.ct, t.ct) + '%' : 'No target'}</b><span>${t.amt ? 'of the target ' + inr(t.amt) : t.ct ? 'of the target ' + ct(t.ct) : 'Target for this month not set'}</span></div>
-  </div>`;
+    <div class="kpi ok"><b>${inr(inc.amt)}</b><span>Incentive this month (${ct(inc.own)} own${u.role === 'manager' ? ', ' + ct(inc.team) + ' team' : ''})</span></div>
+  </div>
+  <h3>Targets and what is still to do</h3>
+  <div class="tbl"><table><thead><tr><th>Period</th><th class="n">Target</th><th class="n">Done</th><th class="n">Still to do</th><th class="n">Done %</th><th class="n">Needed per week</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 /* ---------- sale form ---------- */
@@ -141,6 +195,7 @@ function modalHtml(M){
       ${f('Customer name', `<input id="xName" value="${v('name')}" autocomplete="off">`)}
       ${f('City', `<input id="xCity" value="${v('city', 'Raipur')}" autocomplete="off">`)}
       ${f('Sale belongs to (executive)', people.length ? `<select id="xExec">${people.map(u => `<option value="${u.uid}" ${s && s.exec === u.uid ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>` : '<input disabled value="Create team logins first">')}
+      ${f('Client came from', `<select id="xSrc"><option value="">Choose</option>${Object.keys(SRCS).map(k => `<option value="${k}" ${s && s.src === k ? 'selected' : ''}>${SRCS[k]}</option>`).join('')}</select>`)}
       ${f('Bill issued?', sel('xBill', ['yes', 'no'], s ? s.bill : 'yes', k => k === 'yes' ? 'Yes' : 'No, estimate only'))}
       ${f('Expected delivery date (for orders)', `<input id="xEdd" type="date" value="${v('edd')}">`)}
     </div>
@@ -177,17 +232,20 @@ function modalHtml(M){
 function read(){
   const g = id => { const e = $('#' + id); return e ? e.value.trim() : ''; };
   const exec = g('xExec');
-  return {day: g('xDay'), type: g('xType'), mobile: g('xMob').replace(/\D/g, ''), name: g('xName'), city: g('xCity').replace(/\b\w/g, ch => ch.toUpperCase()), exec, execName: execName(exec),
+  return {day: g('xDay'), type: g('xType'), src: g('xSrc'), mobile: g('xMob').replace(/\D/g, ''), name: g('xName'), city: g('xCity').replace(/\b\w/g, ch => ch.toUpperCase()), exec, execName: execName(exec),
     bill: g('xBill'), edd: g('xEdd'), cat: g('xCat'), qty: Math.max(1, num(g('xQty'))), barcode: g('xBar'), kt: g('xKt'), gColor: g('xCol'), gWt: num(g('xG')), dWt: num(g('xCt')), shape: g('xShape'), igi: g('xIgi'),
     total: num(g('xTot')), disc: num(g('xDisc')), note: g('xNote')};
 }
 async function save(){
   if (busy) return; const M = modal.get(), s = M.id ? S.sales.find(x => x.id === M.id) : null, d = read(), err = t => { $('#xErr').textContent = t; };
   if (!d.day || !d.name || !d.exec) return err('Please enter the sale date, the customer name and the executive.');
+  if (!d.src) return err('Please choose where the client came from. It decides the incentive.');
   if (d.mobile && d.mobile.length !== 10) return err('The mobile number must have 10 digits.');
   if (!(d.total > 0)) return err('Please enter the total amount.');
   if (d.disc > d.total) return err('The discount cannot be more than the total.');
   d.net = d.total - d.disc; d.ym = d.day.slice(0, 7); d.updatedAt = Date.now(); d.leadId = M.leadId || (s && s.leadId) || '';
+  const eu = S.users.find(x => x.uid === d.exec), m1 = S.users.find(x => x.role === 'manager' && x.active);
+  d.mgr = eu && eu.role === 'sales' ? (S.me.role === 'manager' ? S.me.uid : (s && s.mgr) || (m1 ? m1.uid : '')) : '';
   const cost = isOwner() && $('#xCost') ? $('#xCost').value.trim() : null;
   busy = true;
   try {
@@ -214,14 +272,16 @@ function click(a, v, id){
   if (a === 's-open') return modal.set({kind: 'sale', id});
   if (a === 's-save') return save();
   if (a === 's-dl') { if (!isOwner()) return; const L = S.sales.filter(x => x.ym === S.sm && match(x)); const q = x => '"' + String(x ?? '').replace(/"/g, '""') + '"';
-    download('Deeva-sales-' + S.sm + '.csv', ['Bill no,Date,Type,Customer,Mobile,City,Executive,Category,Pieces,Barcode,Gold,Gold colour,Gold g,Diamond ct,Shape,IGI,Total,Discount,Net,Received,Balance,Delivered,Return,Remarks'].concat(L.map(x => [x.no, x.day, TYPES[x.type], x.name, x.mobile, x.city, x.execName, x.cat, x.qty, x.barcode, x.kt, x.gColor, x.gWt, x.dWt, x.shape, x.igi, x.total, x.disc, x.net, recd(x), bal(x), x.delivered ? 'Yes' : 'No', x.ret ? x.ret.kind + ' ' + x.ret.day : '', x.note].map(q).join(','))).join('\r\n'));
+    download('Deeva-sales-' + S.sm + '.csv', ['Bill no,Date,Type,Client came from,Incentive carats,Customer,Mobile,City,Executive,Category,Pieces,Barcode,Gold,Gold colour,Gold g,Diamond ct,Shape,IGI,Total,Discount,Net,Received,Balance,Delivered,Return,Remarks'].concat(L.map(x => [x.no, x.day, TYPES[x.type], SRCS[x.src] || '', elig(x) ? x.dWt : 0, x.name, x.mobile, x.city, x.execName, x.cat, x.qty, x.barcode, x.kt, x.gColor, x.gWt, x.dWt, x.shape, x.igi, x.total, x.disc, x.net, recd(x), bal(x), x.delivered ? 'Yes' : 'No', x.ret ? x.ret.kind + ' ' + x.ret.day : '', x.note].map(q).join(','))).join('\r\n'));
     return toast('Downloaded ' + pl(L.length, 'sale') + '.'); }
+  if (a === 's-buydl') { if (!isOwner()) return; const q = x => '"' + String(x ?? '').replace(/"/g, '""') + '"', L = buyerList().filter(b => S.buy === 'repeat' ? b.n > 1 : b.n === 1);
+    download('Deeva-' + (S.buy === 'repeat' ? 'repeat' : 'one-time') + '-buyers.csv', ['Customer,Mobile,City,Purchases,Total,Carats,Last purchase,History'].concat(L.map(b => [b.name, b.mobile, b.city, b.n, b.amt, r2(b.ct), b.last, b.a.map(s => s.day + ' ' + s.cat + ' ' + s.net).join(' | ')].map(q).join(','))).join('\r\n')); return toast('Downloaded ' + pl(L.length, 'customer') + '.'); }
   if (a === 's-tgt') {
-    const ym = S.sm, old = tgt(ym), g = i => { const e = $('#' + i); return e ? num(e.value) : 0; };
+    const pr = period(S.tp, S.sm), ym = pr.id, old = S.targets[ym] || {}, g = i => { const e = $('#' + i); return e ? num(e.value) : 0; };
     const by = Object.assign({}, old.by || {}); staff().forEach(u => { const e = $('#tg-' + u.uid + '-amt'); if (e && !e.disabled) by[u.uid] = {amt: g('tg-' + u.uid + '-amt'), ct: g('tg-' + u.uid + '-ct')}; });
     const store = isOwner() ? {amt: g('tg-store-amt'), ct: g('tg-store-ct')} : (old.store || {});
     if (busy) return; busy = true;
-    return B.db.set('targets/' + ym, {store, by, updatedAt: Date.now(), updatedBy: S.me.uid}).then(() => { busy = false; if (document.activeElement) document.activeElement.blur(); toast('Targets saved for ' + ymName(ym) + '.'); }).catch(e => { busy = false; fail(e); });
+    return B.db.set('targets/' + ym, {store, by, updatedAt: Date.now(), updatedBy: S.me.uid}).then(() => { busy = false; if (document.activeElement) document.activeElement.blur(); toast('Targets saved for ' + pr.name + '.'); }).catch(e => { busy = false; fail(e); });
   }
   if (!s) return;
   if (a === 's-pay') { const amt = num($('#pAmt').value), day = $('#pDay').value; if (!(amt > 0) || !day) return toast('Please enter the payment date and amount.'); return run(() => B.db.update('sales/' + s.id, {pay: {['p' + Date.now().toString(36)]: {day, mode: $('#pMode').value, amt, by: S.me.uid, name: S.me.name, at: Date.now()}}, updatedAt: Date.now()}), 'Payment added.'); }
@@ -234,6 +294,8 @@ function click(a, v, id){
 }
 const strip = s => { const o = Object.assign({}, s); delete o.id; return o; };
 function change(t){
+  if (t.id === 'sTp') { S.tp = t.value; render(); return true; }
+  if (t.id === 'sBuy') { S.buy = t.value; render(); return true; }
   if (t.dataset.sf) { S.sf[t.dataset.sf] = t.value; render(); return true; }
   return false;
 }

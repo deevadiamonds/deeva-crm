@@ -49,7 +49,14 @@ everyone sees their own report ("My report"), which cannot be downloaded.
 - Dashboard per month with filters (executive, category, sale type, gold, shape, city): sales, carats, gold grams, money
   received by mode, balance to collect, bookings, returns, run rate (month-end projection in carats and rupees), executive
   table this month vs last month vs target, orders still to deliver, register.
-- `targets/{YYYY-MM}` = `{store, by:{uid:{amt,ct}}}`: owner sets store + manager + everyone; manager sets sales executives only.
+- Targets: doc per period in `targets/` — month `YYYY-MM`, quarter `FY2026-Q3`, half `FY2026-H2`, year `FY2026` (financial year
+  April–March) = `{store, by:{uid:{amt,ct}}}`. Owner sets the store target; the manager divides it between himself and the
+  executives. Tracker shows done, still to do, % and needed per week.
+- Incentive (owner's rule, 20 Dec 2026): ₹200 per carat to the seller (manager included), plus ₹100 per carat to the manager
+  (`mgr` on the sale) on a sales executive's sale. `src` = lead / walkin / visit / own / ref / owner; `owner` (owner's
+  reference) and returned sales earn nothing. Rates are `RATE` / `MRATE` in `sales.js`.
+- A returned sale is left out of sales figures, targets and incentive (it stays in the register and the returns list).
+- Buyers: repeat / one-time list with purchase history, matched by mobile (owner can download).
 - Owner only: cost per piece (`saleCosts/{id}`, gives gross profit), download, delete (recorded in `deleted/`), remove a payment or a return.
 - Sales executives have no Sales tab; "My report" shows their own sales this month, last month and target %.
 
