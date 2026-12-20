@@ -333,7 +333,33 @@ function vData(){
   return `<h2>Customer data</h2><p class="sub">Every lead carries one badge, so the whole list splits itself into these groups. Open a group to see the people in it, and download it to run a campaign on them. Only the owner has this page.</p>
   <div class="segs">${Object.entries(GROUPS).map(([k, s]) => `<div class="seg"><h4>${s.t}</h4><div class="cnt">${(g[k] || []).length}</div><p>${s.d}</p>
   <div><button class="btn sm" data-act="grp" data-v="${k}">View list</button> <button class="btn sm" data-act="dl" data-v="${k}">Download</button></div></div>`).join('')}</div>
-  ${S.dataG ? `<h3>${GROUPS[S.dataG].t}: ${a.length + (a.length === 1 ? ' person' : ' people')}</h3>${listHtml(a, 'Nobody in this group yet.')}` : ''}`;
+  ${S.dataG ? `<h3>${GROUPS[S.dataG].t}: ${a.length + (a.length === 1 ? ' person' : ' people')}</h3>${listHtml(a, 'Nobody in this group yet.')}` : ''}
+  <h3>Bring in old leads</h3><div class="box"><p class="sub" style="margin-top:0">For the import file prepared from the old Excel sheet. Every lead in the file goes to the person chosen here. A mobile number that is already in the app is skipped.</p>
+  <div class="filters" style="margin:0"><select id="im-who" aria-label="Give the leads to">${staff().filter(u => u.active).map(u => `<option value="${u.uid}">${esc(u.name)}</option>`).join('')}</select><input id="im-file" type="file" accept=".json,application/json" aria-label="Import file"><button class="btn gold" data-act="imGo">Bring in the leads</button></div><p class="hint" id="im-msg"></p></div>`;
+}
+async function importLeads(){
+  if (!isOwner() || busy) return; const msg = t => { const e = $('#im-msg'); if (e) e.textContent = t; };
+  const f = $('#im-file').files[0], u = S.users.find(x => x.uid === ($('#im-who') || {}).value);
+  if (!f || !u) return msg('Please choose the person and the import file.');
+  let rows; try { rows = JSON.parse(await f.text()); } catch (e) { return msg('This file cannot be read. Please use the import file as it was given.'); }
+  if (!Array.isArray(rows) || !rows.length || !rows.every(r => r && r.n && /^\d{10}$/.test(r.m) && r.c)) return msg('This is not a Deeva import file.');
+  busy = true; msg('Working. Please keep this page open.');
+  try {
+    const have = new Set((await B.db.getQuery('phones', [])).map(x => x.id)), cd = await B.db.get('counters/leads'); let n = cd.exists ? (cd.data.n || 0) : 0, skip = 0, done = 0, ops = [];
+    const now = Date.now(), flush = async () => { if (ops.length) { await B.db.batch(ops); ops = []; } };
+    for (const r of rows) {
+      if (have.has(r.m)) { skip++; continue; } have.add(r.m); n++;
+      const id = B.db.newId('leads'), o = ['na', 'cb', 'imp'].includes(r.o) ? r.o : '', log = {};
+      if (o) log['k' + r.lc.toString(36) + n] = {at: r.lc, by: u.uid, name: u.name, out: o, note: String(r.nt || '').slice(0, 500)};
+      ops.push({op: 'set', path: 'leads/' + id, data: {no: 'DL-' + String(n).padStart(5, '0'), name: String(r.n).slice(0, 80), mobile: r.m, wa: '', source: SRC_LIST.includes(r.s) ? r.s : 'Phone call', product: PRODUCTS.includes(r.p) ? r.p : 'Other', budget: Number(r.b) || 0,
+        owner: u.uid, ownerName: u.name, stage: o === 'cb' || o === 'imp' ? 'contacted' : 'new', badge: ['low', 'med', 'high'].includes(r.bd) ? r.bd : 'low', created: r.c, createdBy: S.me.uid, createdByName: 'Old Excel sheet', firstNote: String(r.fn || '') + (o ? '' : ' ' + String(r.nt || '')),
+        next: /^\d{4}-\d\d-\d\d$/.test(r.nx) ? r.nx : isoPlus(1), na: o === 'na' ? 1 : 0, resp: null, reason: '', value: 0, visited: false, review: '', okBy: '', okByName: '', log, imp: true, updatedAt: now}});
+      ops.push({op: 'set', path: 'phones/' + r.m, data: {leadId: id, owner: u.uid, ownerName: u.name, name: String(r.n).slice(0, 80), at: now}});
+      done++; if (ops.length >= 200) { await flush(); await B.db.set('counters/leads', {n}); msg('Working: ' + done + ' of ' + rows.length + ' done. Please keep this page open.'); }
+    }
+    await flush(); await B.db.set('counters/leads', {n}); busy = false;
+    msg(pl(done, 'lead') + ' brought in for ' + u.name + '.' + (skip ? ' ' + skip + ' skipped because the number is already in the app.' : '')); toast(pl(done, 'lead') + ' brought in.');
+  } catch (e) { busy = false; console.error(e); msg('Stopped part of the way: ' + (e && e.message ? e.message : 'error') + '. It is safe to press the button again; leads already brought in are skipped.'); }
 }
 function vPeople(){
   const us = S.users.slice().sort((a, b) => (a.at || 0) - (b.at || 0));
@@ -597,7 +623,7 @@ function render(){
   if (!tabs.some(t => t[0] === S.tab)) S.tab = 'today';
   $('#tabs').innerHTML = tabs.map(([k, t]) => `<button class="tab" role="tab" data-act="tab" data-v="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
   const ae = document.activeElement, keep = ae && ae.id === 'q' ? ae.selectionStart : null;
-  const typing = ae && ae.id && (ae.id.startsWith('tp-') || ae.id.startsWith('tg-') || ae.id.startsWith('ex-'));
+  const typing = ae && ae.id && (ae.id.startsWith('tp-') || ae.id.startsWith('tg-') || ae.id.startsWith('ex-') || ae.id.startsWith('im-'));
   if (!typing) $('#view').innerHTML = {today: vToday, leads: vLeads, cust: vCust, team: vTeam, mine: () => vPerson(S.me, true), review: vReview, ask: vAsk, sales: SALES.view, exp: SALES.expView, data: vData, people: vPeople, msgs: vMsgs}[S.tab]();
   if (keep != null && $('#q')) { $('#q').focus(); $('#q').setSelectionRange(keep, keep); }
 }
@@ -645,6 +671,7 @@ document.addEventListener('click', async e => {
   if (a === 'ask') { S.askQ = v; return render(); }
   if (a === 'person') { S.teamWho = v; render(); return scrollTo(0, 0); }
   if (a === 'grp') { S.dataG = v; return render(); }
+  if (a === 'imGo') return importLeads();
   if (a === 'dl') { if (!isOwner()) return; const list = v === 'all' ? S.leads : S.leads.filter(l => group(l) === v); download('Deeva-leads-' + (v === 'all' ? 'all' : GROUPS[v].t.replace(/ /g, '-')) + '-' + isoPlus(0) + '.csv', csvOf(list)); return toast('Downloaded ' + list.length + (list.length === 1 ? ' lead.' : ' leads.')); }
   if (a === 'out') { form.out = v; form.date = isoPlus(OUT[v].next || 1); form.tpl = ''; return drawModal(); }
   if (a === 'mode') { form.mode = v; return drawModal(); }

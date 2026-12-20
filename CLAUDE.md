@@ -83,7 +83,14 @@ everyone sees their own report ("My report"), which cannot be downloaded.
    app keeps working (coexistence) and tell the owner first.
 2. Chat screen + AI bot answering from the owner's FAQ, writing a summary remark (marked as AI) and raising the badge.
 3. Templates screen (submit to Meta for approval) + broadcast by badge (owner only).
-4. Import of the 367 leads from his Excel CRM; Instagram / Facebook DMs last.
+4. Instagram / Facebook DMs last.
+
+Old Excel leads (20 Dec 2026): owner-only "Bring in old leads" box in Customer data reads an import file (JSON list of
+`{n, m, s, p, b, c, lc, o, bd, fn, nt, nx}`; sample in `tools/import-sample.json`), gives every lead to the chosen person,
+skips numbers already present, marks leads `imp: true`. The real file (361 of the 367 rows; 4 repeated numbers and 2
+nine-digit numbers left out) was given to the owner in chat, never committed. Old contact = one log entry: `na`, `cb` or
+`imp` ("Spoke to the customer (old Excel record)"). Follow-ups were spread 40 a day from 21 Dec 2026. The 44 old sales
+were NOT imported (owner's decision).
 
 ## Files and tests
 
