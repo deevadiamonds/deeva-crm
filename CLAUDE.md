@@ -64,6 +64,16 @@ everyone sees their own report ("My report"), which cannot be downloaded.
 - Owner only: cost per piece (`saleCosts/{id}`, gives gross profit), download, delete (recorded in `deleted/`), remove a payment or a return.
 - Sales executives have no Sales tab; "My report" shows their own sales this month, last month and target %.
 
+## Points and lost-lead reports (added 20 Dec 2026, `app.js`)
+
+- Performance points (`PTS`): call 1, spoke +2, new lead 2, visit booked 5, customer attended in store 10, token 10, sale 20,
+  carat 10. Team report shows today and this month for everyone ("No work today" chip); each person sees own in My report.
+- Team report "Why leads are being lost": leads that had reached Medium / High and are now Not interested (reason, last
+  remark), and leads open 90+ days. Filter by executive.
+- Expenses tab is also the petty cash ledger: entry `kind` in / out, `from` petty / direct; running petty cash balance.
+- Owner asked (20 Dec) for an AI that answers questions about leads and reads remarks to set the badge: needs a server
+  (Blaze + Cloud Functions + an AI key kept in secrets, never in this public repo). Not built yet.
+
 ## Planned next (owner's decisions, 19 Dec 2026)
 
 1. WhatsApp Cloud API directly on **+91 92323 79918** (WhatsApp account "Deeva Diamonds", ID 1120666233639457, phone number

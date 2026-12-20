@@ -168,7 +168,54 @@ function vCust(){
   </tbody></table></div>`;
 }
 const teamSel = () => `<label for="teamWho" class="meta">Report of</label> <select id="teamWho"><option value="all">Whole team</option>${staff().map(u => `<option value="${u.uid}" ${S.teamWho === u.uid ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>`;
-const vPerson = (u, own) => vPerson0(u, own) + SALES.mine(u);
+const vPerson = (u, own) => vPerson0(u, own) + pointsCard(u) + SALES.mine(u);
+/* ---------- performance points ---------- */
+const PTS = {call: 1, spoke: 2, lead: 2, vb: 5, vd: 10, tk: 10, sale: 20, carat: 10};
+const PTS_NOTE = 'Points: 1 for every call, 2 more when the customer was spoken to, 2 for a new lead entered, 5 for a store visit booked, 10 for a customer attended in the store, 10 for a token, 20 for every sale and 10 for every carat sold.';
+const m0 = () => { const d = new Date(t0()); d.setDate(1); return +d; };
+function pointsOf(u, test){
+  const mine = x => byUser(x, u) && test(x.at), lg = S.leads.flatMap(l => l.logs.filter(mine).map(x => ({x, id: l.id})));
+  const n = k => lg.filter(o => o.x.out === k).length, calls = lg.filter(o => CALLK.includes(o.x.out)).length, spoke = lg.filter(o => CALLK.includes(o.x.out) && o.x.out !== 'na').length;
+  const worked = new Set(lg.filter(o => OUT[o.x.out]).map(o => o.id)).size, days = new Set(lg.map(o => dAt(o.x.at))).size;
+  const nl = S.leads.filter(l => (l.createdBy === u.uid || (u.prevUids || []).includes(l.createdBy)) && test(l.created)).length;
+  const sl = (S.sales || []).filter(x => x.exec === u.uid && !(x.ret && x.ret.kind === 'return') && test(+new Date(x.day + 'T12:00'))), ct = sl.reduce((t, x) => t + (Number(x.dWt) || 0), 0);
+  return {calls, spoke, worked, days, nl, vb: n('vb'), vd: n('vd'), sales: sl.length, ct: Math.round(ct * 100) / 100,
+    pts: Math.round(calls * PTS.call + spoke * PTS.spoke + nl * PTS.lead + n('vb') * PTS.vb + n('vd') * PTS.vd + n('tk') * PTS.tk + sl.length * PTS.sale + ct * PTS.carat)};
+}
+function pointsCard(u){
+  const a = pointsOf(u, ms => dAt(ms) === 0), w = pointsOf(u, ms => dAt(ms) >= -6 && dAt(ms) <= 0), m = pointsOf(u, ms => ms >= m0());
+  return `<h3>Performance points</h3><div class="kpis">
+    <div class="kpi ${a.pts ? 'ok' : 'bad'}"><b>${a.pts}</b><span>Points today (${pl(a.worked, 'lead')} worked on, ${pl(a.calls, 'call')})</span></div>
+    <div class="kpi"><b>${w.pts}</b><span>Points in the last 7 days</span></div>
+    <div class="kpi"><b>${m.pts}</b><span>Points this month (${pl(m.days, 'day')} active)</span></div>
+  </div><p class="hint">${PTS_NOTE}</p>`;
+}
+function pointsTable(){
+  const rows = staff().map(u => ({u, a: pointsOf(u, ms => dAt(ms) === 0), m: pointsOf(u, ms => ms >= m0())})).sort((x, y) => y.m.pts - x.m.pts);
+  return `<h3>Performance points: today and this month</h3>
+  <div class="tbl"><table><thead><tr><th>Name</th><th class="n">Leads worked today</th><th class="n">Calls today</th><th class="n">Points today</th><th class="n">Calls, month</th><th class="n">Spoke</th><th class="n">New leads</th><th class="n">Customers attended</th><th class="n">Sales</th><th class="n">Carats</th><th class="n">Days active</th><th class="n">Points, month</th></tr></thead><tbody>
+  ${rows.map(r => `<tr><td><b>${esc(r.u.name)}</b>${r.a.worked + r.a.nl + r.a.sales ? '' : ' <span class="chip bad">No work today</span>'}</td><td class="n">${r.a.worked}</td><td class="n">${r.a.calls}</td><td class="n"><b>${r.a.pts}</b></td><td class="n">${r.m.calls}</td><td class="n">${r.m.spoke}</td><td class="n">${r.m.nl}</td><td class="n">${r.m.vd}</td><td class="n">${r.m.sales}</td><td class="n">${r.m.ct}</td><td class="n">${r.m.days}</td><td class="n"><b>${r.m.pts}</b></td></tr>`).join('') || '<tr><td colspan="12">No team members yet.</td></tr>'}
+  </tbody></table></div><p class="hint">${PTS_NOTE}</p>`;
+}
+/* leads that rose to Medium or High and then became Not interested, and leads open for 90 days or more */
+const peakOf = l => l.logs.reduce((m, x) => Math.max(m, RANK[(OUT[x.out] || {}).badge] || 0), 0);
+const lastNote = l => { const a = l.logs.filter(x => x.note && OUT[x.out]); return a.length ? a[a.length - 1].note : (l.firstNote || ''); };
+function lostTables(){
+  const who = S.teamDrop || '', f = l => !who || l.owner === who;
+  const drop = S.leads.filter(l => (l.stage === 'lost' || l.badge === 'ni') && peakOf(l) >= 1 && f(l)).sort((x, y) => y.updatedAt - x.updatedAt);
+  const stuck = S.leads.filter(l => ACTIVE.includes(l.stage) && age(l) >= 90 && f(l)).sort((x, y) => x.created - y.created);
+  const lastCall = l => { const a = l.logs.filter(x => CALLK.includes(x.out)); return a.length ? fmt(a[a.length - 1].at) : 'Never called'; };
+  return `<h3>Why leads are being lost</h3>
+  <div class="filters"><label for="teamDrop" class="meta">Executive</label> <select id="teamDrop"><option value="">Everyone</option>${staff().map(u => `<option value="${u.uid}" ${who === u.uid ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></div>
+  <p class="sub">Was Medium or High, now Not interested (${drop.length}). These customers showed interest and then dropped: read the reason and the last remark.</p>
+  <div class="tbl"><table><thead><tr><th>Lead</th><th>Executive</th><th>Had reached</th><th class="n">Calls</th><th>Reason given</th><th>Last remark</th><th></th></tr></thead><tbody>
+  ${drop.slice(0, 200).map(l => `<tr><td><b>${esc(l.name)}</b><br><span class="meta">${esc(l.no)} · ${esc(l.source || '')}</span></td><td>${esc(l.ownerName)}</td><td><span class="chip ${peakOf(l) === 2 ? 'ok' : 'warn'}">${peakOf(l) === 2 ? 'High' : 'Medium'}</span></td><td class="n">${calls(l)}</td><td>${esc(l.reason || 'Not given')}</td><td>${esc(lastNote(l))}</td><td><button class="btn sm" data-act="open" data-id="${l.id}">Open</button></td></tr>`).join('') || '<tr><td colspan="7">No such lead.</td></tr>'}
+  </tbody></table></div>
+  <p class="sub">Open for 90 days or more without a purchase (${stuck.length}).</p>
+  <div class="tbl"><table><thead><tr><th>Lead</th><th>Executive</th><th>Badge</th><th class="n">Days old</th><th class="n">Calls</th><th>Last call</th><th>Last remark</th><th></th></tr></thead><tbody>
+  ${stuck.slice(0, 200).map(l => `<tr><td><b>${esc(l.name)}</b><br><span class="meta">${esc(l.no)} · ${esc(l.source || '')}</span></td><td>${esc(l.ownerName)}</td><td>${BADGE[l.badge] || ''}</td><td class="n">${age(l)}</td><td class="n">${calls(l)}</td><td>${lastCall(l)}</td><td>${esc(lastNote(l))}</td><td><button class="btn sm" data-act="open" data-id="${l.id}">Open</button></td></tr>`).join('') || '<tr><td colspan="8">No lead is that old yet.</td></tr>'}
+  </tbody></table></div>`;
+}
 function vPerson0(u, own){
   const L = S.leads.filter(l => l.owner === u.uid), logs = L.flatMap(l => l.logs.filter(x => byUser(x, u)));
   const cl = logs.filter(x => CALLK.includes(x.out)), sp = speed(L);
@@ -229,10 +276,12 @@ function vTeam(){
     <div class="kpi ok"><b>${tot('won')}</b><span>Sales closed</span></div>
     <div class="kpi ok"><b>${inr(tot('sales'))}</b><span>Sales</span></div>
   </div>
+  ${pointsTable()}
   <h3>Who is doing how much</h3>
   <div class="tbl"><table><thead><tr><th>Name</th><th class="n">Leads</th><th class="n">New this week</th><th class="n">Calls today</th><th class="n">Calls, 7 days</th><th class="n">Overdue</th><th class="n">High leads</th><th class="n">Won</th><th class="n">Conversion</th><th class="n">Sales</th></tr></thead><tbody>
   ${rows.map(r => `<tr><td><button class="btn sm" data-act="person" data-v="${r.u.uid}">${esc(r.u.name)}</button> <span class="meta">${ROLES[r.u.role]}</span></td><td class="n">${r.total}</td><td class="n">${r.newW}</td><td class="n">${r.ct}</td><td class="n">${r.c7}</td><td class="n">${r.over ? `<span class="chip bad">${r.over}</span>` : 0}</td><td class="n">${r.high}</td><td class="n">${r.won}</td><td class="n">${r.total ? Math.round(r.won / r.total * 100) : 0}%</td><td class="n">${inr(r.sales)}</td></tr>`).join('') || '<tr><td colspan="10">No team members yet. Add them under Team.</td></tr>'}
   </tbody></table></div>
+  ${lostTables()}
   <h3>Speed and ageing</h3>
   <p class="sub">The clock starts when the lead is entered and runs only in store hours (10:30 AM to 9:30 PM). Ageing shows how old the open leads are.</p>
   <div class="tbl"><table><thead><tr><th>Name</th><th class="n">Spoken to</th><th class="n">First call (avg)</th><th class="n">Within 1 hour</th><th class="n">First call pending</th><th class="n">0-3 days</th><th class="n">4-7 days</th><th class="n">8-15 days</th><th class="n">16+ days</th></tr></thead><tbody>
@@ -612,6 +661,7 @@ document.addEventListener('change', e => {
   if (SALES.change(t)) return;
   if (t.id === 'whoF') { S.whoF = t.value; render(); }
   else if (t.id === 'teamWho') { S.teamWho = t.value; render(); }
+  else if (t.id === 'teamDrop') { S.teamDrop = t.value; render(); }
   else if (t.id === 'fReason') { form.reason = t.value; drawModal(); }
   else if (t.id === 'waTpl' && l) { form.tpl = t.value; $('#waTxt').value = fill(t.value, l); }
   else if (t.id === 'badgeSel' && l) { const nb = t.value, old = l.badge; act1(async () => { await upd(l, {badge: nb}, logEntry('badge', BADGE[old] + ' to ' + BADGE[nb] + ' (changed by hand)')); setTimeout(drawModal, 200); }, 'Badge changed to ' + BADGE[nb] + '.'); }
