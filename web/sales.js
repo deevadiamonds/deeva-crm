@@ -10,10 +10,11 @@ const COLORS = ['Yellow','Rose','White','Dual tone'];
 const SHAPES = ['Round','Oval','Pear','Emerald','Princess','Cushion','Marquise','Heart','Radiant','Mixed','Other'];
 const MODES = ['UPI','Cash','Card','Bank transfer','Cheque','Old gold exchange'];
 const SRCS = {lead: 'Lead (advertisement or enquiry)', walkin: 'Walk-in', visit: 'Direct store visit', own: "Executive's own contact", ref: 'Other reference', owner: "Owner's reference (no incentive)"};
+const EXCATS = ['Rent','Salary','Advertising','Marketing','Printing','Electricity','Logistics and shipping','Packaging','Tea, coffee and miscellaneous','Other'];
 const RATE = 200, MRATE = 100;      /* incentive in rupees per carat: the seller, and the manager on a sales executive's sale */
 const FKEYS = {src: 'Client came from', exec: 'Executive', cat: 'Category', type: 'Sale type', kt: 'Gold', shape: 'Diamond shape', city: 'City'};
 
-function reset(){ S.sales = []; S.targets = {}; S.costs = {}; S.sm = isoPlus(0).slice(0, 7); S.tp = 'm'; S.buy = 'repeat'; S.sf = {src:'', exec:'', cat:'', type:'', kt:'', shape:'', city:''}; }
+function reset(){ S.exp = []; S.incPaid = {}; S.sales = []; S.targets = {}; S.costs = {}; S.sm = isoPlus(0).slice(0, 7); S.tp = 'm'; S.buy = 'repeat'; S.sf = {src:'', exec:'', cat:'', type:'', kt:'', shape:'', city:''}; }
 reset();
 let busy = false;
 const num = v => Number(v) || 0;
@@ -29,7 +30,7 @@ const daysIn = ym => { const [y, m] = ym.split('-').map(Number); return new Date
 const match = s => Object.keys(S.sf).every(k => !S.sf[k] || String(s[k] || '') === S.sf[k]);
 const agg = a => ({amt: a.reduce((t, s) => t + num(s.net), 0), ct: a.reduce((t, s) => t + num(s.dWt), 0), g: a.reduce((t, s) => t + num(s.gWt), 0), pcs: a.reduce((t, s) => t + (num(s.qty) || 1), 0), n: a.length});
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
-const elig = s => !returned(s) && !!s.src && s.src !== 'owner';
+const elig = s => !returned(s) && !s.exch && !!s.src && s.src !== 'owner';
 function incOf(uid, list){
   const own = list.filter(s => elig(s) && s.exec === uid).reduce((t, s) => t + num(s.dWt), 0), team = list.filter(s => elig(s) && s.mgr === uid && s.exec !== uid).reduce((t, s) => t + num(s.dWt), 0);
   return {own, team, amt: Math.round(own * RATE + team * MRATE)};
@@ -99,6 +100,7 @@ function view(){
     <div class="kpi ${rets.length ? 'bad' : ''}"><b>${inr(retAmt)}</b><span>Sales returns this month (${rets.length})</span></div>
     ${isOwner() ? `<div class="kpi"><b>${cost.length ? inr(profit) : 'Not entered'}</b><span>Gross profit (cost entered on ${cost.length} of ${A.n} bills)</span></div>` : ''}
   </div>
+  ${isOwner() ? pnl(M, cost, profit, ym) : ''}
   <div class="box"><b>${cur ? 'Run rate' : 'Month closed'}</b>: ${cur ? `day ${d} of ${N}. So far ${ct(A.ct)} and ${inr(A.amt)}. At the same pace the month ends at about <b>${ct(A.ct / d * N)}</b> and <b>${inr(Math.round(A.amt / d * N))}</b>.` : `${ct(A.ct)} and ${inr(A.amt)} in ${N} days.`}
     ${T.amt || T.ct ? `<br>Store target: ${T.amt ? `${inr(T.amt)} (${pct(A.amt, T.amt)}% done${cur ? `, heading for ${pct(A.amt / d * N, T.amt)}%` : ''})` : ''}${T.amt && T.ct ? ' · ' : ''}${T.ct ? `${ct(T.ct)} (${pct(A.ct, T.ct)}% done${cur ? `, heading for ${pct(A.ct / d * N, T.ct)}%` : ''})` : ''}.` : '<br>No store target set for this month yet.'}
     <br><span class="meta">Last month (${ymName(shift(ym, -1))}): ${inr(AP.amt)} · ${ct(AP.ct)} · ${pl(AP.n, 'bill')}.</span></div>
@@ -121,17 +123,37 @@ function view(){
 }
 function reg(a, empty, showEdd){
   return `<div class="tbl"><table><thead><tr><th>Date</th><th>Bill</th><th>Customer</th><th>Item</th><th>Executive</th><th class="n">Carats</th><th class="n">Amount</th><th class="n">Balance</th><th>${showEdd ? 'Delivery due' : 'Status'}</th><th></th></tr></thead><tbody>
-  ${a.map(s => `<tr><td>${fmtS(s.day)}</td><td>${esc(s.no)}</td><td><b>${esc(s.name)}</b><br><span class="meta">${esc(s.city || '')}</span></td><td>${esc(s.cat)}<br><span class="meta">${esc(TYPES[s.type] || '')} · ${esc(s.kt || '')}</span></td><td>${esc(s.execName)}</td><td class="n">${r2(num(s.dWt))}</td><td class="n">${inr(s.net)}</td><td class="n">${bal(s) ? `<span class="chip bad">${inr(bal(s))}</span>` : 'Paid'}</td>
+  ${a.map(s => `<tr><td>${fmtS(s.day)}</td><td>${esc(s.no)}</td><td><b>${esc(s.name)}</b><br><span class="meta">${esc(s.city || '')}</span></td><td>${esc(s.cat)}<br><span class="meta">${esc(TYPES[s.type] || '')} · ${esc(s.kt || '')}${s.exch ? ' · Exchange sale' : ''}</span></td><td>${esc(s.execName)}</td><td class="n">${r2(num(s.dWt))}</td><td class="n">${inr(s.net)}</td><td class="n">${bal(s) ? `<span class="chip bad">${inr(bal(s))}</span>` : 'Paid'}</td>
   <td>${showEdd ? (s.edd ? fmtS(s.edd) + (s.edd < isoPlus(0) ? ' <span class="chip bad">late</span>' : '') : 'No date') : s.ret ? `<span class="chip bad">${s.ret.kind === 'exchange' ? 'Exchanged' : 'Returned'}</span>` : s.delivered ? '<span class="chip ok">Delivered</span>' : '<span class="chip warn">To deliver</span>'}</td>
   <td><button class="btn sm" data-act="s-open" data-id="${s.id}">Open</button></td></tr>`).join('') || `<tr><td colspan="10">${empty}</td></tr>`}
   </tbody></table></div>`;
 }
+const sg = n => (n < 0 ? '-' : '') + inr(Math.abs(n));
+function pnl(M, cost, profit, ym){
+  const cs = cost.reduce((t, s) => t + num(s.net), 0), ex = S.exp.filter(e => e.ym === ym).reduce((t, e) => t + num(e.amt), 0), miss = M.length - cost.length;
+  return `<div class="box"><b>Profit for ${ymName(ym)} (only the owner sees this)</b><br>Sales with purchase cost entered: ${inr(cs)} · Purchase cost: ${inr(cs - profit)} · <b>Gross profit: ${sg(profit)}</b>${cs ? ' (margin ' + pct(profit, cs) + '%)' : ''}
+  <br>Store expenses: ${inr(ex)} · <b>Net after expenses: ${sg(profit - ex)}</b>
+  <br><span class="meta">${miss ? 'Purchase cost is missing on ' + pl(miss, 'bill') + ', so the profit is not complete yet. ' : ''}Incentive is not deducted here unless it is entered as an expense.${Object.values(S.sf).some(Boolean) ? ' Sales follow the filters; expenses are for the whole store.' : ''}</span></div>`;
+}
+function expView(){
+  const ym = S.sm, L = S.exp.filter(e => e.ym === ym).sort((a, b) => a.day < b.day ? 1 : -1), tot = L.reduce((t, e) => t + num(e.amt), 0);
+  const cats = EXCATS.map(c2 => ({c: c2, amt: L.filter(e => e.cat === c2).reduce((t, e) => t + num(e.amt), 0)})).filter(r => r.amt);
+  return `<h2>Expenses</h2><p class="sub">Every cost of running the store: rent, salary, advertising, marketing, printing, electricity, shipping, packaging, tea and coffee. The manager enters them. Only the owner can delete an entry.</p>
+  <div class="filters"><button class="btn sm" data-act="s-prev" aria-label="Previous month">‹</button><b style="min-width:150px;text-align:center">${ymName(ym)}</b><button class="btn sm" data-act="s-next" aria-label="Next month">›</button>${isOwner() ? `<button class="btn sm" data-act="s-exdl">Download this month</button>` : ''}</div>
+  <div class="box"><b>Add an expense</b><div class="filters" style="margin:8px 0 0"><input id="ex-day" type="date" value="${isoPlus(0)}" aria-label="Date"><select id="ex-cat" aria-label="Category">${EXCATS.map(c2 => `<option>${c2}</option>`).join('')}</select><input id="ex-amt" type="number" min="0" placeholder="Amount (₹)" style="width:130px" aria-label="Amount"><input id="ex-note" placeholder="Paid to / details" autocomplete="off" aria-label="Details" style="flex:1;min-width:160px"><button class="btn gold" data-act="s-exadd">Add expense</button></div></div>
+  <div class="kpis"><div class="kpi bad"><b>${inr(tot)}</b><span>Expenses in ${ymName(ym)} (${pl(L.length, 'entry').replace('entrys', 'entries')})</span></div>${cats.map(r => `<div class="kpi"><b>${inr(r.amt)}</b><span>${r.c} (${pct(r.amt, tot)}%)</span></div>`).join('')}</div>
+  <div class="tbl"><table><thead><tr><th>Date</th><th>Category</th><th class="n">Amount</th><th>Details</th><th>Entered by</th>${isOwner() ? '<th></th>' : ''}</tr></thead><tbody>
+  ${L.map(e => `<tr><td>${fmtS(e.day)}</td><td>${esc(e.cat)}</td><td class="n">${inr(e.amt)}</td><td>${esc(e.note || '')}</td><td>${esc(e.byName || '')}</td>${isOwner() ? `<td><button class="btn sm" data-act="s-exdel" data-id="${e.id}">Delete</button></td>` : ''}</tr>`).join('') || `<tr><td colspan="6">No expenses entered for this month yet.</td></tr>`}
+  </tbody></table></div>`;
+}
+const paidOf = (ym, uid) => S.incPaid[ym + '_' + uid];
+function incStatus(ym, uid, amt){ const p = paidOf(ym, uid); if (!p) return amt ? '<span class="chip warn">To be paid</span>' : '-'; return `<span class="chip ok">Paid ${inr(p.amt)} on ${fmtS(p.day)}</span>` + (amt > p.amt ? ` <span class="chip warn">${inr(amt - p.amt)} more to be paid</span>` : amt < p.amt ? ` <span class="chip bad">${inr(p.amt - amt)} paid extra</span>` : ''); }
 function incCard(L, ym){
   const rows = staff().map(u => ({u, i: incOf(u.uid, L)})), tot = rows.reduce((t, r) => t + r.i.amt, 0);
-  return `<div><h3>Incentive for ${ymName(ym)}</h3><div class="tbl"><table><thead><tr><th>Person</th><th class="n">Own carats</th><th class="n">Team carats</th><th class="n">Incentive</th></tr></thead><tbody>
-  ${rows.map(r => `<tr><td><b>${esc(r.u.name)}</b></td><td class="n">${r2(r.i.own)}</td><td class="n">${r.u.role === 'manager' ? r2(r.i.team) : '-'}</td><td class="n"><b>${inr(r.i.amt)}</b></td></tr>`).join('') || '<tr><td colspan="4">No team members yet.</td></tr>'}
-  <tr><td>Total</td><td></td><td></td><td class="n"><b>${inr(tot)}</b></td></tr></tbody></table></div>
-  <p class="hint">${inr(RATE)} per carat to the person who made the sale; ${inr(MRATE)} per carat more to the manager on a sales executive's sale. Owner's reference and returned sales earn no incentive. Not affected by the filters.</p></div>`;
+  return `<div><h3>Incentive for ${ymName(ym)}</h3><div class="tbl"><table><thead><tr><th>Person</th><th class="n">Own carats</th><th class="n">Team carats</th><th class="n">Incentive</th><th>Status</th></tr></thead><tbody>
+  ${rows.map(r => `<tr><td><b>${esc(r.u.name)}</b></td><td class="n">${r2(r.i.own)}</td><td class="n">${r.u.role === 'manager' ? r2(r.i.team) : '-'}</td><td class="n"><b>${inr(r.i.amt)}</b></td><td>${incStatus(ym, r.u.uid, r.i.amt)}${isOwner() ? (paidOf(ym, r.u.uid) ? ` <button class="btn sm" data-act="s-incundo" data-id="${r.u.uid}">Undo</button>` : r.i.amt ? ` <button class="btn sm gold" data-act="s-incpay" data-id="${r.u.uid}" data-v="${r.i.amt}">Mark as paid</button>` : '') : ''}</td></tr>`).join('') || '<tr><td colspan="4">No team members yet.</td></tr>'}
+  <tr><td>Total</td><td></td><td></td><td class="n"><b>${inr(tot)}</b></td><td></td></tr></tbody></table></div>
+  <p class="hint">${inr(RATE)} per carat to the person who made the sale; ${inr(MRATE)} per carat more to the manager on a sales executive's sale. Only a new sale earns incentive: owner's reference, exchange sales and returned (bought back) sales earn none. Only the owner marks an incentive as paid. Not affected by the filters.</p></div>`;
 }
 function targetsCard(ym){
   const pr = period(S.tp, ym), T = S.targets[pr.id] || {}, st = T.store || {}, L = S.sales.filter(s => inPer(s, pr)), dl = left(pr);
@@ -170,7 +192,7 @@ function mine(u){
     <div class="kpi ok"><b>${inr(a.amt)}</b><span>Sales this month (${pl(a.pcs, 'piece')})</span></div>
     <div class="kpi"><b>${ct(a.ct)}</b><span>Diamond weight this month</span></div>
     <div class="kpi"><b>${inr(p.amt)}</b><span>Last month (${ct(p.ct)})</span></div>
-    <div class="kpi ok"><b>${inr(inc.amt)}</b><span>Incentive this month (${ct(inc.own)} own${u.role === 'manager' ? ', ' + ct(inc.team) + ' team' : ''})</span></div>
+    <div class="kpi ok"><b>${inr(inc.amt)}</b><span>Incentive this month (${ct(inc.own)} own${u.role === 'manager' ? ', ' + ct(inc.team) + ' team' : ''})</span><div style="margin-top:6px">${incStatus(ym, u.uid, inc.amt).replace(/Paid /, 'Received ').replace('To be paid', 'Not received yet').replace('more to be paid', 'more to come')}</div></div>
   </div>
   <h3>Targets and what is still to do</h3>
   <div class="tbl"><table><thead><tr><th>Period</th><th class="n">Target</th><th class="n">Done</th><th class="n">Still to do</th><th class="n">Done %</th><th class="n">Needed per week</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -196,6 +218,7 @@ function modalHtml(M){
       ${f('City', `<input id="xCity" value="${v('city', 'Raipur')}" autocomplete="off">`)}
       ${f('Sale belongs to (executive)', people.length ? `<select id="xExec">${people.map(u => `<option value="${u.uid}" ${s && s.exec === u.uid ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>` : '<input disabled value="Create team logins first">')}
       ${f('Client came from', `<select id="xSrc"><option value="">Choose</option>${Object.keys(SRCS).map(k => `<option value="${k}" ${s && s.src === k ? 'selected' : ''}>${SRCS[k]}</option>`).join('')}</select>`)}
+      ${f('New sale or exchange', sel('xKind', ['new', 'exch'], s && s.exch ? 'exch' : 'new', k => k === 'new' ? 'New sale' : 'Exchange: old Deeva jewellery taken back (no incentive)'))}
       ${f('Bill issued?', sel('xBill', ['yes', 'no'], s ? s.bill : 'yes', k => k === 'yes' ? 'Yes' : 'No, estimate only'))}
       ${f('Expected delivery date (for orders)', `<input id="xEdd" type="date" value="${v('edd')}">`)}
     </div>
@@ -209,7 +232,7 @@ function modalHtml(M){
       <div class="grid2" style="gap:10px">${f('Total amount (₹)', `<input id="xTot" type="number" min="0" value="${v('total')}">`)}${f('Discount (₹)', `<input id="xDisc" type="number" min="0" value="${v('disc')}">`)}</div>
       ${s ? '' : `<h3>Received now</h3><div class="grid2" style="gap:10px">${f('UPI (₹)', '<input id="xUpi" type="number" min="0">')}${f('Cash (₹)', '<input id="xCash" type="number" min="0">')}</div>
       <div class="grid2" style="gap:10px">${f('Card (₹)', '<input id="xCard" type="number" min="0">')}${f('Bank transfer (₹)', '<input id="xBank" type="number" min="0">')}</div>`}
-      ${isOwner() ? f('Cost of this piece (₹) — only the owner sees this', `<input id="xCost" type="number" min="0" value="${s && S.costs[s.id] != null ? S.costs[s.id] : ''}">`) : ''}
+      ${isOwner() ? f('Purchase cost of this piece (₹). Only the owner sees this', `<input id="xCost" type="number" min="0" value="${s && S.costs[s.id] != null ? S.costs[s.id] : ''}">`) : ''}
     </div></div>
     ${f('Remarks', `<input id="xNote" value="${v('note')}" autocomplete="off">`)}
     <p class="hint bad" id="xErr"></p>
@@ -223,7 +246,7 @@ function modalHtml(M){
     <div><h3 style="margin-top:0">Delivery and return</h3>
       ${s.ret ? `<p>${s.ret.kind === 'exchange' ? 'Exchanged' : 'Returned'} on ${fmtS(s.ret.day)}. Refund ${inr(s.ret.amt)}. ${esc(s.ret.reason)}</p>${isOwner() ? '<button class="btn sm" data-act="s-retundo">Remove the return</button>' : ''}`
       : `${s.delivered ? `<p>Delivered${s.deliveredDay ? ' on ' + fmtS(s.deliveredDay) : ''}. <button class="btn sm" data-act="s-deliv" data-v="0">Mark as not delivered</button></p>` : `<p><button class="btn sm gold" data-act="s-deliv" data-v="1">Mark as delivered today</button></p>`}
-        <div class="fld"><label>Sales return or exchange</label><div class="filters">${sel('rKind', ['return', 'exchange'], 'return', k => k === 'return' ? 'Return' : 'Exchange')}<input id="rDay" type="date" value="${isoPlus(0)}" aria-label="Return date"><input id="rAmt" type="number" min="0" placeholder="Refund ₹" style="width:110px" aria-label="Refund"></div>
+        <div class="fld"><label>Return, buyback or exchange of this piece</label><div class="filters">${sel('rKind', ['return', 'exchange'], 'return', k => k === 'return' ? 'Return / buyback (money given back)' : 'Exchanged for another piece')}<input id="rDay" type="date" value="${isoPlus(0)}" aria-label="Return date"><input id="rAmt" type="number" min="0" placeholder="Refund ₹" style="width:110px" aria-label="Refund"></div>
         <input id="rWhy" placeholder="Reason (required)" autocomplete="off"><div style="margin-top:6px"><button class="btn sm" data-act="s-ret">Record return</button></div></div>`}
       ${isOwner() ? `<h3>Delete</h3><div class="filters"><input id="dWhy" placeholder="Reason (required)" autocomplete="off"><button class="btn sm" data-act="s-del">Delete this sale</button></div>` : ''}
     </div></div>`;
@@ -232,7 +255,7 @@ function modalHtml(M){
 function read(){
   const g = id => { const e = $('#' + id); return e ? e.value.trim() : ''; };
   const exec = g('xExec');
-  return {day: g('xDay'), type: g('xType'), src: g('xSrc'), mobile: g('xMob').replace(/\D/g, ''), name: g('xName'), city: g('xCity').replace(/\b\w/g, ch => ch.toUpperCase()), exec, execName: execName(exec),
+  return {day: g('xDay'), type: g('xType'), src: g('xSrc'), exch: g('xKind') === 'exch', mobile: g('xMob').replace(/\D/g, ''), name: g('xName'), city: g('xCity').replace(/\b\w/g, ch => ch.toUpperCase()), exec, execName: execName(exec),
     bill: g('xBill'), edd: g('xEdd'), cat: g('xCat'), qty: Math.max(1, num(g('xQty'))), barcode: g('xBar'), kt: g('xKt'), gColor: g('xCol'), gWt: num(g('xG')), dWt: num(g('xCt')), shape: g('xShape'), igi: g('xIgi'),
     total: num(g('xTot')), disc: num(g('xDisc')), note: g('xNote')};
 }
@@ -261,7 +284,7 @@ async function save(){
     busy = false; S.sm = d.ym; modal.set(null); render(); toast(s ? 'Changes saved.' : 'Sale saved.');
   } catch (e) { busy = false; fail(e); }
 }
-async function run(fn, msg){ if (busy) return; busy = true; try { await fn(); busy = false; toast(msg); setTimeout(() => { if (modal.get() && modal.get().kind === 'sale') modal.set(modal.get()); }, 250); } catch (e) { busy = false; fail(e); } }
+async function run(fn, msg){ if (busy) return; busy = true; try { await fn(); busy = false; toast(msg); } catch (e) { busy = false; fail(e); } }
 
 function click(a, v, id){
   const M = modal.get(), s = M && M.kind === 'sale' && M.id ? S.sales.find(x => x.id === M.id) : null;
@@ -272,8 +295,14 @@ function click(a, v, id){
   if (a === 's-open') return modal.set({kind: 'sale', id});
   if (a === 's-save') return save();
   if (a === 's-dl') { if (!isOwner()) return; const L = S.sales.filter(x => x.ym === S.sm && match(x)); const q = x => '"' + String(x ?? '').replace(/"/g, '""') + '"';
-    download('Deeva-sales-' + S.sm + '.csv', ['Bill no,Date,Type,Client came from,Incentive carats,Customer,Mobile,City,Executive,Category,Pieces,Barcode,Gold,Gold colour,Gold g,Diamond ct,Shape,IGI,Total,Discount,Net,Received,Balance,Delivered,Return,Remarks'].concat(L.map(x => [x.no, x.day, TYPES[x.type], SRCS[x.src] || '', elig(x) ? x.dWt : 0, x.name, x.mobile, x.city, x.execName, x.cat, x.qty, x.barcode, x.kt, x.gColor, x.gWt, x.dWt, x.shape, x.igi, x.total, x.disc, x.net, recd(x), bal(x), x.delivered ? 'Yes' : 'No', x.ret ? x.ret.kind + ' ' + x.ret.day : '', x.note].map(q).join(','))).join('\r\n'));
+    download('Deeva-sales-' + S.sm + '.csv', ['Bill no,Date,Type,New or exchange,Client came from,Incentive carats,Customer,Mobile,City,Executive,Category,Pieces,Barcode,Gold,Gold colour,Gold g,Diamond ct,Shape,IGI,Total,Discount,Net,Received,Balance,Delivered,Return,Remarks'].concat(L.map(x => [x.no, x.day, TYPES[x.type], x.exch ? 'Exchange' : 'New', SRCS[x.src] || '', elig(x) ? x.dWt : 0, x.name, x.mobile, x.city, x.execName, x.cat, x.qty, x.barcode, x.kt, x.gColor, x.gWt, x.dWt, x.shape, x.igi, x.total, x.disc, x.net, recd(x), bal(x), x.delivered ? 'Yes' : 'No', x.ret ? x.ret.kind + ' ' + x.ret.day : '', x.note].map(q).join(','))).join('\r\n'));
     return toast('Downloaded ' + pl(L.length, 'sale') + '.'); }
+  if (a === 's-exadd') { const day = $('#ex-day').value, amt = num($('#ex-amt').value); if (!day || !(amt > 0)) return toast('Please enter the date and the amount.'); if (busy) return; busy = true;
+    return B.db.set('expenses/' + B.db.newId('expenses'), {day, ym: day.slice(0, 7), cat: $('#ex-cat').value, amt, note: $('#ex-note').value.trim(), by: S.me.uid, byName: S.me.name, at: Date.now()}).then(() => { busy = false; S.sm = day.slice(0, 7); if (document.activeElement) document.activeElement.blur(); render(); toast('Expense added.'); }).catch(e => { busy = false; fail(e); }); }
+  if (a === 's-exdel' && isOwner()) return B.db.del('expenses/' + id).then(() => toast('Expense deleted.')).catch(fail);
+  if (a === 's-exdl' && isOwner()) { const q = x => '"' + String(x ?? '').replace(/"/g, '""') + '"', L = S.exp.filter(e => e.ym === S.sm); download('Deeva-expenses-' + S.sm + '.csv', ['Date,Category,Amount,Details,Entered by'].concat(L.map(e => [e.day, e.cat, e.amt, e.note, e.byName].map(q).join(','))).join('\r\n')); return toast('Downloaded.'); }
+  if (a === 's-incpay' && isOwner()) return B.db.set('incPaid/' + S.sm + '_' + id, {uid: id, ym: S.sm, amt: num(v), day: isoPlus(0), by: S.me.uid, at: Date.now()}).then(() => toast('Marked as paid.')).catch(fail);
+  if (a === 's-incundo' && isOwner()) return B.db.del('incPaid/' + S.sm + '_' + id).then(() => toast('Marked as not paid.')).catch(fail);
   if (a === 's-buydl') { if (!isOwner()) return; const q = x => '"' + String(x ?? '').replace(/"/g, '""') + '"', L = buyerList().filter(b => S.buy === 'repeat' ? b.n > 1 : b.n === 1);
     download('Deeva-' + (S.buy === 'repeat' ? 'repeat' : 'one-time') + '-buyers.csv', ['Customer,Mobile,City,Purchases,Total,Carats,Last purchase,History'].concat(L.map(b => [b.name, b.mobile, b.city, b.n, b.amt, r2(b.ct), b.last, b.a.map(s => s.day + ' ' + s.cat + ' ' + s.net).join(' | ')].map(q).join(','))).join('\r\n')); return toast('Downloaded ' + pl(L.length, 'customer') + '.'); }
   if (a === 's-tgt') {
@@ -313,7 +342,9 @@ function watch(unsubs){
   const boss = isBoss();
   unsubs.push(B.db.watchQuery('sales', boss ? [] : [['exec', '==', S.me.uid]], list => { S.sales = list.map(x => Object.assign({id: x.id}, x.data)); render(); const M = modal.get(); if (M && M.kind === 'sale' && M.id && !document.querySelector('#modal input:focus, #modal select:focus')) modal.set(M); }, fail));
   unsubs.push(B.db.watchQuery('targets', [], list => { S.targets = {}; list.forEach(x => S.targets[x.id] = x.data); render(); }, () => {}));
+  if (boss) unsubs.push(B.db.watchQuery('expenses', [], list => { S.exp = list.map(x => Object.assign({id: x.id}, x.data)); render(); }, () => {}));
+  unsubs.push(B.db.watchQuery('incPaid', boss ? [] : [['uid', '==', S.me.uid]], list => { S.incPaid = {}; list.forEach(x => S.incPaid[x.id] = x.data); render(); }, () => {}));
   if (isOwner()) unsubs.push(B.db.watchQuery('saleCosts', [], list => { S.costs = {}; list.forEach(x => S.costs[x.id] = x.data.cost); render(); }, () => {}));
 }
-return {view, modalHtml, click, change, input, watch, mine, reset};
+return {view, expView, modalHtml, click, change, input, watch, mine, reset};
 };

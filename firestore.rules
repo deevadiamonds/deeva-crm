@@ -82,6 +82,17 @@ service cloud.firestore {
       allow write: if isBoss();
     }
 
+    // store expenses: the manager (or owner) enters; only the owner changes or deletes
+    match /expenses/{id} {
+      allow read, create: if isBoss();
+      allow update, delete: if isOwner();
+    }
+    // incentive marked as paid by the owner; a person can read his own
+    match /incPaid/{id} {
+      allow read: if isBoss() || (active() && resource.data.uid == request.auth.uid);
+      allow write: if isOwner();
+    }
+
     // record of what the owner deleted, and why
     match /deleted/{id} {
       allow read, create: if isOwner();

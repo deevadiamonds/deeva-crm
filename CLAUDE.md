@@ -56,6 +56,10 @@ everyone sees their own report ("My report"), which cannot be downloaded.
   (`mgr` on the sale) on a sales executive's sale. `src` = lead / walkin / visit / own / ref / owner; `owner` (owner's
   reference) and returned sales earn nothing. Rates are `RATE` / `MRATE` in `sales.js`.
 - A returned sale is left out of sales figures, targets and incentive (it stays in the register and the returns list).
+- Exchange sale (`exch: true`, old Deeva jewellery taken back against a new piece): counted as a sale, earns no incentive.
+- Incentive paid: `incPaid/{YYYY-MM_uid}` = `{uid, ym, amt, day}`; only the owner marks / undoes; the person sees "Received" in My report.
+- Tab "Expenses" (owner + manager): `expenses/{id}` = `{day, ym, cat, amt, note, by}`; manager adds, only the owner deletes.
+  Owner's profit box in Sales: gross profit and margin (from purchase cost) less expenses. Manager never sees cost or profit.
 - Buyers: repeat / one-time list with purchase history, matched by mobile (owner can download).
 - Owner only: cost per piece (`saleCosts/{id}`, gives gross profit), download, delete (recorded in `deleted/`), remove a payment or a return.
 - Sales executives have no Sales tab; "My report" shows their own sales this month, last month and target %.
@@ -74,5 +78,5 @@ everyone sees their own report ("My report"), which cannot be downloaded.
 
 - `web/index.html` + `app.css` + `app.js` + `sales.js` (the app; talks only to `window.CRM_BACKEND`) + `backend.js` (Firebase adapter) + `config.js`.
 - `tools/fake-backend.js` + `web/_test.html` + `tools/test_flow.js`: `node tools/test_flow.js` → `PASS` (setup, logins, roles,
-  isolation, badges, messages, review, reassign, sales tracker, download, delete, password reset, phone width). Run after every change.
+  isolation, badges, messages, review, reassign, sales tracker, incentive, targets, expenses, download, delete, password reset, phone width). Run after every change.
 - Bump `?v=` in `index.html` when `app.js` / `app.css` change, so phones load the new files.

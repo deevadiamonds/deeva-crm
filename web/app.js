@@ -495,12 +495,12 @@ function render(){
     <div class="wrap"><div class="tabs" role="tablist" id="tabs"></div><main id="view"></main></div><div id="modal"></div><div id="toast" class="toast" hidden></div>`;
   $('#acctBtn').textContent = S.me.name + ' · ' + ROLES[S.me.role];
   const pn = S.leads.filter(l => l.review === 'pending').length;
-  const tabs = [['today','Today'],['leads','Leads'],['cust','Customers']].concat(isOwner() ? [['team','Team report']] : [['mine','My report']], isBoss() ? [['sales','Sales'],['review','Review (' + pn + ')']] : [], isOwner() ? [['data','Customer data'],['people','Team'],['msgs','Messages']] : []);
+  const tabs = [['today','Today'],['leads','Leads'],['cust','Customers']].concat(isOwner() ? [['team','Team report']] : [['mine','My report']], isBoss() ? [['sales','Sales'],['exp','Expenses'],['review','Review (' + pn + ')']] : [], isOwner() ? [['data','Customer data'],['people','Team'],['msgs','Messages']] : []);
   if (!tabs.some(t => t[0] === S.tab)) S.tab = 'today';
   $('#tabs').innerHTML = tabs.map(([k, t]) => `<button class="tab" role="tab" data-act="tab" data-v="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
   const ae = document.activeElement, keep = ae && ae.id === 'q' ? ae.selectionStart : null;
-  const typing = ae && ae.id && (ae.id.startsWith('tp-') || ae.id.startsWith('tg-'));
-  if (!typing) $('#view').innerHTML = {today: vToday, leads: vLeads, cust: vCust, team: vTeam, mine: () => vPerson(S.me, true), review: vReview, sales: SALES.view, data: vData, people: vPeople, msgs: vMsgs}[S.tab]();
+  const typing = ae && ae.id && (ae.id.startsWith('tp-') || ae.id.startsWith('tg-') || ae.id.startsWith('ex-'));
+  if (!typing) $('#view').innerHTML = {today: vToday, leads: vLeads, cust: vCust, team: vTeam, mine: () => vPerson(S.me, true), review: vReview, sales: SALES.view, exp: SALES.expView, data: vData, people: vPeople, msgs: vMsgs}[S.tab]();
   if (keep != null && $('#q')) { $('#q').focus(); $('#q').setSelectionRange(keep, keep); }
 }
 function stopWatch(){ unsubs.forEach(u => { try { u(); } catch (e) {} }); unsubs = []; }
