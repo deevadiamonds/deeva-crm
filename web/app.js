@@ -135,9 +135,15 @@ function vToday(){
   const tod = a.filter(l => dStr(l.next) === 0 && worked(l));
   const up = a.filter(l => dStr(l.next) > 0 && dStr(l.next) <= 7).sort((x, y) => x.next < y.next ? -1 : 1);
   const done = mine().reduce((s, l) => s + l.logs.filter(x => dAt(x.at) === 0 && CALLK.includes(x.out)).length, 0);
-  return `<h2>Today's work</h2><p class="sub">This list builds itself. A call cannot be saved without the next follow-up date, so no lead is ever left without one.</p>
-  <div class="filters">${whoFilter()}</div>
-  <div class="kpis">
+  const view = S.tdView || 'today', day = S.tdDate || isoPlus(1), cnt = n => a.filter(l => l.next === isoPlus(n)).length;
+  const strip = [...Array(8)].map((_, n) => `<button class="btn sm${(view === 'today' && n === 0) || (view === 'date' && day === isoPlus(n)) ? ' gold' : ''}" data-act="tdDay" data-v="${n === 0 ? '' : isoPlus(n)}">${n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : fmtS(isoPlus(n))} (${n === 0 ? over.length + fresh.length + tod.length : cnt(n)})</button>`).join('');
+  const head = `<h2>Today's work</h2><p class="sub">This list builds itself. A call cannot be saved without the next follow-up date. Once a lead is updated it leaves today's list and appears on the day of its next follow-up.</p>
+  <div class="filters">${whoFilter()} <label for="tdView" class="meta">Show</label> <select id="tdView">${[['today', "Today's work"], ['date', 'One date'], ['next7', 'Next 7 days'], ['last7', 'Worked on in the last 7 days']].map(([k, t]) => `<option value="${k}" ${view === k ? 'selected' : ''}>${t}</option>`).join('')}</select>${view === 'date' ? ` <input id="tdDate" type="date" value="${day}" aria-label="Date">` : ''}</div>
+  <div class="filters">${strip}</div>`;
+  if (view === 'date') { const L = a.filter(l => l.next === day); return head + `<h3>Follow-ups on ${fmtS(day)} (${L.length})</h3>${listHtml(L, 'No follow-up is set for this date.')}`; }
+  if (view === 'next7') return head + `<h3>Next 7 days (${up.length})</h3>${listHtml(up, 'Nothing scheduled in the next 7 days.')}`;
+  if (view === 'last7') { const L = mine().filter(l => l.logs.some(x => dAt(x.at) >= -6 && (CALLK.includes(x.out) || x.out === 'won' || x.out === 'lost'))).sort((x, y) => last(y).at - last(x).at); return head + `<h3>Worked on in the last 7 days (${L.length})</h3>${listHtml(L, 'No lead was worked on in the last 7 days.')}`; }
+  return head + `<div class="kpis">
     <div class="kpi bad"><b>${over.length}</b><span>Overdue follow-ups (do these first)</span></div>
     <div class="kpi"><b>${fresh.length}</b><span>New leads, first call pending</span></div>
     <div class="kpi"><b>${tod.length}</b><span>Follow-ups due today</span></div>
@@ -145,8 +151,7 @@ function vToday(){
   </div>
   <h3>Overdue</h3>${listHtml(over, 'No overdue follow-ups.')}
   <h3>New leads: please call within 15 minutes</h3>${listHtml(fresh, 'No new lead is waiting.')}
-  <h3>Due today</h3>${listHtml(tod, 'Nothing else is due today.')}
-  <h3>Next 7 days</h3>${listHtml(up, 'Nothing scheduled in the next 7 days.')}`;
+  <h3>Due today</h3>${listHtml(tod, over.length + fresh.length ? 'Nothing else is due today.' : "Today's work is finished.")}`;
 }
 function vLeads(){
   const all = mine().filter(l => l.stage !== 'won');
@@ -638,7 +643,7 @@ function startWatch(){
 }
 let meUnsub = null, watchRole = '';
 B.auth.onChange(async u => {
-  S.auth = u; stopWatch(); if (meUnsub) { meUnsub(); meUnsub = null; } S.me = null; S.leads = []; S.users = []; watchRole = ''; M = null; S.q = ''; S.badgeF = 'all'; S.whoF = 'all'; S.teamWho = 'all'; S.dataG = ''; S.askQ = ''; SALES.reset();
+  S.auth = u; stopWatch(); if (meUnsub) { meUnsub(); meUnsub = null; } S.me = null; S.leads = []; S.users = []; watchRole = ''; M = null; S.q = ''; S.badgeF = 'all'; S.whoF = 'all'; S.teamWho = 'all'; S.dataG = ''; S.askQ = ''; S.tdView = 'today'; S.tdDate = ''; SALES.reset();
   $('#app').innerHTML = '';
   if (!u) { S.phase = 'loading'; render(); try { const a = await B.db.get('config/admin'); S.phase = a.exists ? 'login' : 'setup'; } catch (e) { S.phase = 'login'; } return render(); }
   S.phase = 'loading'; render();
@@ -668,6 +673,7 @@ document.addEventListener('click', async e => {
   if (a === 'new') { M = {kind: 'new'}; return drawModal(); }
   if (a === 'account') { M = {kind: 'account'}; return drawModal(); }
   if (a === 'bf') { S.badgeF = v; return render(); }
+  if (a === 'tdDay') { if (v) { S.tdView = 'date'; S.tdDate = v; } else S.tdView = 'today'; return render(); }
   if (a === 'ask') { S.askQ = v; return render(); }
   if (a === 'person') { S.teamWho = v; render(); return scrollTo(0, 0); }
   if (a === 'grp') { S.dataG = v; return render(); }
@@ -738,6 +744,8 @@ document.addEventListener('change', e => {
   if (SALES.change(t)) return;
   if (t.id === 'whoF') { S.whoF = t.value; render(); }
   else if (t.id === 'teamWho') { S.teamWho = t.value; render(); }
+  else if (t.id === 'tdView') { S.tdView = t.value; render(); }
+  else if (t.id === 'tdDate') { if (t.value) { S.tdDate = t.value; render(); } }
   else if (t.id === 'askD') { S.askD = Number(t.value); render(); }
   else if (t.id === 'teamDrop') { S.teamDrop = t.value; render(); }
   else if (t.id === 'fReason') { form.reason = t.value; drawModal(); }

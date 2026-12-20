@@ -31,7 +31,8 @@ everyone sees their own report ("My report"), which cannot be downloaded.
 ## How it works
 
 - Every lead is entered by hand ("+ New lead"); one mobile number can exist once (`phones/{mobile}`).
-- A call cannot be saved without the next follow-up date; "Today" builds itself (overdue, new, due today, next 7 days).
+- A call cannot be saved without the next follow-up date; "Today" builds itself (overdue, new, due today). Day buttons with
+  counts (today + next 7 days) and a "Show" choice: today, one date, next 7 days, worked on in the last 7 days.
 - Badge: new lead = Low; "details or designs shared" → Medium; visit booked / visited / token → High; Not interested → that
   badge (reason required). The badge only rises automatically; it can be changed by hand (logged).
 - 6 calls with no answer → stage `pool` (No response). `lost` / `pool` go to Review (`review: pending` → `ok`, or sent back).
