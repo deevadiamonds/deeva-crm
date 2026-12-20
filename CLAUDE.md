@@ -40,6 +40,19 @@ everyone sees their own report ("My report"), which cannot be downloaded.
 - WhatsApp: after every save the matching message template opens (`TPL`, editable by the owner in `config/templates.tpl`),
   sent through `wa.me` for now.
 
+## Sales tracker (added 20 Dec 2026, `web/sales.js`)
+
+- Tab "Sales" for owner and manager. The manager enters every sale ("+ New sale") and chooses the executive it belongs to.
+  `sales/{id}` (`SL-00001`, counter `counters/sales`): day, ym, type (stock / mto / custom), customer, mobile, city, exec,
+  category, pieces, gold karat / colour / grams, diamond carats / shape, IGI, total, discount, net, `pay{}` (date, mode,
+  amount), edd, delivered, `ret` (return / exchange, refund, reason), leadId (matched by mobile).
+- Dashboard per month with filters (executive, category, sale type, gold, shape, city): sales, carats, gold grams, money
+  received by mode, balance to collect, bookings, returns, run rate (month-end projection in carats and rupees), executive
+  table this month vs last month vs target, orders still to deliver, register.
+- `targets/{YYYY-MM}` = `{store, by:{uid:{amt,ct}}}`: owner sets store + manager + everyone; manager sets sales executives only.
+- Owner only: cost per piece (`saleCosts/{id}`, gives gross profit), download, delete (recorded in `deleted/`), remove a payment or a return.
+- Sales executives have no Sales tab; "My report" shows their own sales this month, last month and target %.
+
 ## Planned next (owner's decisions, 19 Dec 2026)
 
 1. WhatsApp Cloud API directly on **+91 92323 79918** (WhatsApp account "Deeva Diamonds", ID 1120666233639457, phone number
@@ -52,7 +65,7 @@ everyone sees their own report ("My report"), which cannot be downloaded.
 
 ## Files and tests
 
-- `web/index.html` + `app.css` + `app.js` (the app; talks only to `window.CRM_BACKEND`) + `backend.js` (Firebase adapter) + `config.js`.
+- `web/index.html` + `app.css` + `app.js` + `sales.js` (the app; talks only to `window.CRM_BACKEND`) + `backend.js` (Firebase adapter) + `config.js`.
 - `tools/fake-backend.js` + `web/_test.html` + `tools/test_flow.js`: `node tools/test_flow.js` → `PASS` (setup, logins, roles,
-  isolation, badges, messages, review, reassign, download, delete, password reset, phone width). Run after every change.
+  isolation, badges, messages, review, reassign, sales tracker, download, delete, password reset, phone width). Run after every change.
 - Bump `?v=` in `index.html` when `app.js` / `app.css` change, so phones load the new files.

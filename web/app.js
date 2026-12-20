@@ -68,6 +68,7 @@ const staff = () => S.users.filter(u => u.role !== 'owner' && (u.active || S.lea
 const tplText = k => (S.tpl[k] != null ? S.tpl[k] : TPL[k].m);
 
 function toast(t){ const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => e.hidden = true, 4500); }
+const SALES = window.CRM_SALES({B, S, $, esc, inr, pl, fmtS, isoPlus, toast: t => toast(t), fail: e => fail(e), isOwner, isBoss, staff, render: () => render(), download: (n, t) => download(n, t), modal: {get: () => M, set: m => { M = m; drawModal(); }}});
 function fail(e){ console.error(e); busy = false; toast(e && e.code === 'permission-denied' ? 'You do not have permission to do this.' : 'Could not save. Please check the internet connection and try again.'); }
 
 /* ---------- lead helpers ---------- */
@@ -167,7 +168,8 @@ function vCust(){
   </tbody></table></div>`;
 }
 const teamSel = () => `<label for="teamWho" class="meta">Report of</label> <select id="teamWho"><option value="all">Whole team</option>${staff().map(u => `<option value="${u.uid}" ${S.teamWho === u.uid ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>`;
-function vPerson(u, own){
+const vPerson = (u, own) => vPerson0(u, own) + SALES.mine(u);
+function vPerson0(u, own){
   const L = S.leads.filter(l => l.owner === u.uid), logs = L.flatMap(l => l.logs.filter(x => byUser(x, u)));
   const cl = logs.filter(x => CALLK.includes(x.out)), sp = speed(L);
   const d30 = new Set(logs.filter(x => dAt(x.at) >= -29).map(x => dAt(x.at))).size;
@@ -306,6 +308,7 @@ function drawModal(){
   if (!M) { el.innerHTML = ''; return; }
   const wrap = (label, inner, narrow) => `<div class="ov" data-act="close-ov"><div class="md" role="dialog" aria-modal="true" aria-label="${label}"${narrow ? ' style="max-width:480px"' : ''}>${inner}</div></div>`;
   const X = `<button class="x" data-act="close" aria-label="Close">×</button>`;
+  if (M.kind === 'sale') { const h = SALES.modalHtml(M); if (h == null) { M = null; el.innerHTML = ''; return; } el.innerHTML = wrap('Sale', h); return; }
   if (M.kind === 'new') {
     el.innerHTML = wrap('New lead', `<header><h2>New lead</h2>${X}</header>
     <p class="sub">Enter every enquiry here, wherever it came from. It starts with the badge Low.</p>
@@ -492,12 +495,12 @@ function render(){
     <div class="wrap"><div class="tabs" role="tablist" id="tabs"></div><main id="view"></main></div><div id="modal"></div><div id="toast" class="toast" hidden></div>`;
   $('#acctBtn').textContent = S.me.name + ' · ' + ROLES[S.me.role];
   const pn = S.leads.filter(l => l.review === 'pending').length;
-  const tabs = [['today','Today'],['leads','Leads'],['cust','Customers']].concat(isOwner() ? [['team','Team report']] : [['mine','My report']], isBoss() ? [['review','Review (' + pn + ')']] : [], isOwner() ? [['data','Customer data'],['people','Team'],['msgs','Messages']] : []);
+  const tabs = [['today','Today'],['leads','Leads'],['cust','Customers']].concat(isOwner() ? [['team','Team report']] : [['mine','My report']], isBoss() ? [['sales','Sales'],['review','Review (' + pn + ')']] : [], isOwner() ? [['data','Customer data'],['people','Team'],['msgs','Messages']] : []);
   if (!tabs.some(t => t[0] === S.tab)) S.tab = 'today';
   $('#tabs').innerHTML = tabs.map(([k, t]) => `<button class="tab" role="tab" data-act="tab" data-v="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
   const ae = document.activeElement, keep = ae && ae.id === 'q' ? ae.selectionStart : null;
-  const typing = ae && ae.id && ae.id.startsWith('tp-');
-  if (!typing) $('#view').innerHTML = {today: vToday, leads: vLeads, cust: vCust, team: vTeam, mine: () => vPerson(S.me, true), review: vReview, data: vData, people: vPeople, msgs: vMsgs}[S.tab]();
+  const typing = ae && ae.id && (ae.id.startsWith('tp-') || ae.id.startsWith('tg-'));
+  if (!typing) $('#view').innerHTML = {today: vToday, leads: vLeads, cust: vCust, team: vTeam, mine: () => vPerson(S.me, true), review: vReview, sales: SALES.view, data: vData, people: vPeople, msgs: vMsgs}[S.tab]();
   if (keep != null && $('#q')) { $('#q').focus(); $('#q').setSelectionRange(keep, keep); }
 }
 function stopWatch(){ unsubs.forEach(u => { try { u(); } catch (e) {} }); unsubs = []; }
@@ -506,11 +509,12 @@ function startWatch(){
   const boss = isBoss();
   unsubs.push(B.db.watchQuery('leads', boss ? [] : [['owner', '==', S.me.uid]], list => { S.leads = list.map(x => norm(x.id, x.data)); render(); if (M && M.kind === 'wa' && !document.querySelector('#modal .md')) drawModal(); }, fail));
   if (boss) unsubs.push(B.db.watchQuery('users', [], list => { S.users = list.map(x => Object.assign({uid: x.id}, x.data)); render(); }, fail));
+  SALES.watch(unsubs);
   unsubs.push(B.db.watchDoc('config/templates', d => { S.tpl = (d.exists && d.data.tpl) || {}; if (S.tab === 'msgs') render(); }, () => {}));
 }
 let meUnsub = null, watchRole = '';
 B.auth.onChange(async u => {
-  S.auth = u; stopWatch(); if (meUnsub) { meUnsub(); meUnsub = null; } S.me = null; S.leads = []; S.users = []; watchRole = ''; M = null; S.q = ''; S.badgeF = 'all'; S.whoF = 'all'; S.teamWho = 'all'; S.dataG = '';
+  S.auth = u; stopWatch(); if (meUnsub) { meUnsub(); meUnsub = null; } S.me = null; S.leads = []; S.users = []; watchRole = ''; M = null; S.q = ''; S.badgeF = 'all'; S.whoF = 'all'; S.teamWho = 'all'; S.dataG = ''; SALES.reset();
   $('#app').innerHTML = '';
   if (!u) { S.phase = 'loading'; render(); try { const a = await B.db.get('config/admin'); S.phase = a.exists ? 'login' : 'setup'; } catch (e) { S.phase = 'login'; } return render(); }
   S.phase = 'loading'; render();
@@ -528,6 +532,7 @@ B.auth.onChange(async u => {
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const a = t.dataset.act, v = t.dataset.v, id = t.dataset.id;
+  if (a.startsWith('s-')) return SALES.click(a, v, id, t);
   if (a === 'close-ov') { if (e.target === t) closeModal(); return; }
   if (a === 'close') return closeModal();
   if (a === 'signIn') return doSignIn();
@@ -596,6 +601,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if (SALES.input(t)) return;
   if (t.id === 'q') { S.q = t.value; render(); }
   else if (t.id === 'fDate') { form.date = t.value; const b = document.querySelector('[data-act="saveLog"]'); if (b) b.disabled = !t.value; }
   else if (t.id === 'fNote') form.note = t.value;
@@ -603,6 +609,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target, l = lead();
+  if (SALES.change(t)) return;
   if (t.id === 'whoF') { S.whoF = t.value; render(); }
   else if (t.id === 'teamWho') { S.teamWho = t.value; render(); }
   else if (t.id === 'fReason') { form.reason = t.value; drawModal(); }

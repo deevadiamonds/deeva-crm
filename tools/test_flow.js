@@ -15,7 +15,7 @@ const logout=async()=>{await act('account');await act('signOut');await p.waitFor
 const tabs=()=>p.$$eval('#tabs [data-act="tab"]',a=>a.map(x=>x.dataset.v).join(' '));
 // first setup -> owner
 await p.waitForSelector('#sEmail');await p.fill('#sEmail','owner@test.in');await p.fill('#sPw','secret1');await act('setup');await p.waitForSelector('#tabs');
-ok(await tabs()==='today leads cust team review data people msgs','owner tabs');
+ok(await tabs()==='today leads cust team sales review data people msgs','owner tabs');
 // logins
 await act('tab','[data-v="people"]');
 for(const [n,r,i] of [['Nishant','manager','nishant'],['Payal','sales','payal'],['Khushi','sales','khushi']]){await act('newUser');await p.fill('#uName',n);await p.selectOption('#uRole',r);await p.fill('#uId',i);await p.fill('#uPw','pass123');await act('saveUser');await p.waitForSelector('#modal:empty',{state:'attached'})}
@@ -52,16 +52,31 @@ await logout();
 // other sales person sees nothing of Payal
 await login('khushi','pass123');await act('tab','[data-v="leads"]');ok(!(await T('#view')).includes('Asha')&&(await T('#view')).includes('All 0'),'sales isolation');await logout();
 // manager: sees all, reviews, cannot delete or download
-await login('nishant','pass123');ok(await tabs()==='today leads cust mine review','manager tabs');
+await login('nishant','pass123');ok(await tabs()==='today leads cust mine sales review','manager tabs');
 await act('tab','[data-v="review"]');ok((await T('#view')).includes('Never spoke, yet marked Not interested'),'red mark shown');
 await act('rre');await p.waitForFunction(()=>document.querySelector('#view').textContent.includes('Awaiting review (0)'));ok(true,'manager sent it back');
 await act('tab','[data-v="leads"]');await p.fill('#q','Asha');await act('open');ok(await p.locator('[data-act="mode"][data-v="del"]').count()===0,'manager has no Delete');
 await p.selectOption('#reassign',{label:'Khushi'});await p.waitForFunction(()=>document.querySelector('#modal').textContent.includes('Payal to Khushi'));await act('close');ok(true,'reassigned');await logout();
+// manager: sales tracker
+await login('nishant','pass123');await act('tab','[data-v="sales"]');await act('s-new');await p.fill('#xMob','9000000001');ok((await T('#xLead')).includes('DL-'),'sale finds the lead');
+ok(await p.inputValue('#xName')==='Asha Verma','customer name filled from the lead');await p.selectOption('#xExec',{label:'Payal'});await p.selectOption('#xCat','Earrings');await p.selectOption('#xType','mto');await p.fill('#xCt','2.5');await p.fill('#xG','4');await p.fill('#xTot','100000');await p.fill('#xDisc','10000');await p.fill('#xUpi','30000');
+ok(await p.locator('#xCost').count()===0,'manager cannot see cost');await act('s-save');await p.waitForFunction(()=>document.querySelector('#view').textContent.includes('SL-00001'));
+let sv=await T('#view');ok(sv.includes('₹90,000')&&sv.includes('2.5 ct')&&sv.includes('₹60,000')&&sv.includes('Run rate')&&sv.includes('At the same pace'),'sale, balance and run rate shown');
+ok(sv.includes('Orders still to deliver (1)'),'order waits for delivery');
+await p.fill('[id^="tg-"][id$="-amt"]:not([disabled])','180000');ok(await p.locator('#tg-store-amt[disabled]').count()===1,'manager cannot set the store target');await act('s-tgt');await p.waitForFunction(()=>document.querySelector('#view').textContent.includes('50%'));ok(true,'manager gave a target, 50% done');
+await p.selectOption('[data-sf="cat"]','Studs');ok((await T('#view')).includes('Sales register: ')&&!(await T('#view')).includes('SL-00001'),'category filter');await act('s-clear');
+await act('s-open');await p.waitForSelector('#pAmt');await p.fill('#pAmt','60000');await act('s-pay');await p.waitForFunction(()=>document.querySelector('#modal').textContent.includes('Fully paid'));ok(true,'payment added');
+ok(await p.locator('[data-act="s-del"]').count()===0,'manager cannot delete a sale');await act('s-deliv');await p.waitForFunction(()=>document.querySelector('#modal').textContent.includes('Delivered'));
+await p.fill('#rWhy','size issue');await p.fill('#rAmt','90000');await act('s-ret');await p.waitForFunction(()=>document.querySelector('#view').textContent.includes('Sales returns in')&&document.querySelector('#view').textContent.includes('size issue'));ok(true,'return recorded');await act('close');await logout();
+await login('payal','pass123');await act('tab','[data-v="mine"]');await p.waitForFunction(()=>document.querySelector('#view').textContent.includes('of the target'));ok((await T('#view')).includes('₹90,000'),'executive sees own sales and target in My report');await logout();
 // owner: team report, download, delete, templates, password reset, turn off
 await login('owner@test.in','secret1');
 ok((await T('#view')).includes('Team report')&&(await T('#view')).includes('Khushi'),'team report');
 const [dl]=await Promise.all([p.waitForEvent('download'),act('dl','[data-v="all"]')]);const csv=fs.readFileSync(await dl.path(),'utf8');ok(csv.includes('Asha Verma')&&csv.includes('9000000001'),'owner download');
 await p.selectOption('#teamWho',{label:'Khushi'});ok((await T('#view')).includes("Khushi's report"),'person report');
+await act('tab','[data-v="sales"]');const [sd]=await Promise.all([p.waitForEvent('download'),act('s-dl')]);ok(fs.readFileSync(await sd.path(),'utf8').includes('SL-00001'),'owner sales download');
+await act('s-open');await p.waitForSelector('#xCost');await p.fill('#xCost','70000');await act('s-save');await p.waitForFunction(()=>document.querySelector('#view').textContent.includes('₹20,000'));ok(true,'owner profit from cost');
+await act('s-open');await p.fill('#dWhy','test');await act('s-del');await p.waitForFunction(()=>!document.querySelector('#view').textContent.includes('SL-00001'));ok(true,'owner deleted a sale');
 await act('tab','[data-v="msgs"]');await p.fill('#tp-na','Dear {name}, we missed you. {executive}');await act('tplSave','[data-v="na"]');await p.waitForFunction(()=>document.querySelector('#view').textContent.includes('(edited)'));ok(true,'template edited');
 await act('tab','[data-v="leads"]');await p.fill('#q','Bina');await act('open');await act('mode','[data-v="del"]');await act('dGo');await p.fill('#dReason','test entry');await act('dGo');await p.waitForFunction(()=>!document.querySelector('#view').textContent.includes('Bina'));ok(true,'owner deleted a lead');
 ok(await p.evaluate(()=>!!window.__fake.store['deleted/'+Object.keys(window.__fake.store).find(k=>k.startsWith('deleted/')).split('/')[1]]),'deletion recorded');

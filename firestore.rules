@@ -66,6 +66,22 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
+    // sales tracker: the manager (or owner) enters and edits; an executive can read his own sales; only the owner deletes
+    match /sales/{id} {
+      allow read: if isBoss() || (active() && resource.data.exec == request.auth.uid);
+      allow create, update: if isBoss();
+      allow delete: if isOwner();
+    }
+    // cost of a piece, for the owner's profit figure
+    match /saleCosts/{id} {
+      allow read, write: if isOwner();
+    }
+    // monthly targets: everyone reads; owner and manager set them
+    match /targets/{ym} {
+      allow read: if active();
+      allow write: if isBoss();
+    }
+
     // record of what the owner deleted, and why
     match /deleted/{id} {
       allow read, create: if isOwner();
