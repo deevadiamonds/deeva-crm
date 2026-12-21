@@ -216,7 +216,7 @@ function modalHtml(M){
     <div><h3 style="margin-top:6px">Customer and sale</h3>
       ${f('Sale date', `<input id="xDay" type="date" value="${v('day', isoPlus(0))}">`)}
       ${f('Sale type', sel('xType', Object.keys(TYPES), s ? s.type : 'stock', k => TYPES[k]))}
-      ${f('Customer mobile (10 digits)', `<input id="xMob" inputmode="numeric" maxlength="10" value="${v('mobile')}" autocomplete="off">`)}
+      ${f('Customer mobile (10 digits)', `<input id="xMob" inputmode="numeric" value="${v('mobile')}" autocomplete="off">`)}
       <p class="hint" id="xLead" style="margin:4px 0 0"></p>
       ${f('Customer name', `<input id="xName" value="${v('name')}" autocomplete="off">`)}
       ${f('City', `<input id="xCity" value="${v('city', 'Raipur')}" autocomplete="off">`)}

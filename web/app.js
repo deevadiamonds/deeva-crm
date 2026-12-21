@@ -19,9 +19,9 @@ const tm = ms => { const d = new Date(ms), h = d.getHours(); return (h % 12 || 1
 const ROLES = {owner: 'Owner', manager: 'Manager', sales: 'Sales'};
 const SRC_LIST = ['Meta ad (WhatsApp)','Instagram DM','Facebook','Google','Walk-in','Phone call','Reference'];
 const PRODUCTS = ['Solitaire ring','Diamond studs','Tennis bracelet','Necklace','Pendant',"Men's ring",'Mangalsutra','Nose pin','Other'];
-const STAGES = {new:'New',contacted:'Contacted',interested:'Interested',visit:'Store visit',nego:'Negotiation',later:'Later',won:'Purchased',lost:'Not interested',pool:'No response'};
+const STAGES = {new:'New',contacted:'Contacted',interested:'Interested',visit:'Store visit',nego:'Negotiation',later:'Later',won:'Purchased',lost:'Not interested',pool:'No response',junk:'Junk'};
 const ACTIVE = ['new','contacted','interested','visit','nego','later'];
-const BADGE = {low:'Low',med:'Medium',high:'High',ni:'Not interested'}, RANK = {low:0,med:1,high:2};
+const BADGE = {low:'Low',med:'Medium',high:'High',ni:'Not interested',junk:'Junk'}, RANK = {low:0,med:1,high:2};
 const CALLK = ['na','cb','info','vb','vd','tk','later','imp'], CONN = ['cb','info','vb','vd','tk','later','won','imp'];   /* imp = spoke, from the old Excel record */
 const OUT = {
   na:{t:'No answer',next:1},
@@ -32,11 +32,14 @@ const OUT = {
   tk:{t:'Token / advance paid',next:3,stage:'nego',badge:'high'},
   later:{t:'Not now, later',next:30,stage:'later'},
   won:{t:'Purchased',close:1},
-  lost:{t:'Not interested',close:1}
+  lost:{t:'Not interested',close:1},
+  junk:{t:'Junk: wrong number or not an enquiry',close:1}
 };
+const CITIES = ['Raipur','Bhilai','Durg','Bilaspur','Korba','Rajnandgaon','Other Chhattisgarh','Out of State'];
+const mobOf = v => { let d = String(v).replace(/\D/g, ''); if (d.length > 10) d = d.replace(/^0+/, ''); return d.length > 10 ? d.slice(-10) : d; };   /* pasted +91 98765 43210 becomes 9876543210 */
 const EXTRA = {imp:'Spoke to the customer (old Excel record)',reopen:'Sent back to calling',ok:'Review: closure accepted',badge:'Badge changed',edit:'Details changed',assign:'Lead reassigned',wa:'WhatsApp message opened'};
 const ot = k => (OUT[k] || {t: EXTRA[k] || k}).t;
-const REASONS = ['Price too high','Wants a natural diamond','Bought elsewhere','Did not like the designs','Family did not agree','Wrong number / not an enquiry'];
+const REASONS = ['Price too high','Wants a natural diamond','Bought elsewhere','Did not like the designs','Family did not agree','Other'];
 
 /* WhatsApp message for every activity. Words in {curly brackets} are filled in for each lead. The owner can edit them under Messages. */
 const SIGN = '\n\nWarm regards,\n{executive}\nDeeva Lab Grown Diamonds';
@@ -72,13 +75,13 @@ const SALES = window.CRM_SALES({B, S, $, esc, inr, pl, fmtS, isoPlus, toast: t =
 function fail(e){ console.error(e); busy = false; toast(e && e.code === 'permission-denied' ? 'You do not have permission to do this.' : 'Could not save. Please check the internet connection and try again.'); }
 
 /* ---------- lead helpers ---------- */
-const norm = (id, d) => Object.assign({id}, d, {logs: Object.entries(d.log || {}).map(([k, v]) => Object.assign({k}, v)).sort((a, b) => a.at - b.at)});
+const norm = (id, d) => Object.assign({id}, d, {city: d.city || ((/City: ([^.]+)\./.exec(d.firstNote || '') || [])[1] || ''), logs: Object.entries(d.log || {}).map(([k, v]) => Object.assign({k}, v)).sort((a, b) => a.at - b.at)});
 const calls = l => l.logs.filter(x => CALLK.includes(x.out)).length;
 const last = l => l.logs[l.logs.length - 1];
 function officeMin(a, b){ let m = 0; const d = new Date(a); d.setHours(0,0,0,0); for (; d <= b; d.setDate(d.getDate() + 1)) { const s = new Date(d); s.setHours(10,30); const e = new Date(d); e.setHours(21,30); const x = Math.max(a, s), y = Math.min(b, e); if (y > x) m += (y - x) / 6e4; } return Math.round(m); }
 const dur = m => m < 60 ? m + ' min' : m < 660 ? pl(Math.round(m / 60), 'hour') : pl(Math.round(m / 660), 'day');
 const age = l => -dAt(l.created);
-const worked = l => l.logs.some(x => CALLK.includes(x.out) || x.out === 'won' || x.out === 'lost');
+const worked = l => l.logs.some(x => CALLK.includes(x.out) || x.out === 'won' || x.out === 'lost' || x.out === 'junk');
 const waitMin = l => worked(l) ? 0 : officeMin(l.created, Date.now());
 const connected = l => l.logs.some(x => CONN.includes(x.out));
 const overdue = l => ACTIVE.includes(l.stage) && l.next && dStr(l.next) < 0;
@@ -118,7 +121,7 @@ function rowHtml(l){
   const la = last(l);
   return `<div class="row">
     <div><div class="nm">${esc(l.name)} ${dueChip(l)}${waitChip(l)}</div>
-      <div class="meta">${esc(l.no)} · ${esc(l.product)}${l.budget ? ' · ' + inr(l.budget) : ''} · ${esc(l.source)}${isBoss() ? ' · ' + esc(l.ownerName) : ''}</div></div>
+      <div class="meta">${esc(l.no)} · ${esc(l.product)}${l.budget ? ' · ' + inr(l.budget) : ''} · ${esc(l.source)}${l.city ? ' · ' + esc(l.city) : ''}${isBoss() ? ' · ' + esc(l.ownerName) : ''}</div></div>
     <div class="note">${la ? `<span class="meta">${fmt(la.at)} · ${ot(la.out)}</span><br>${esc(la.note)}` : '<span class="meta">Not called yet</span>'}</div>
     <div class="act">${badgeChip(l)} ${stageChip(l)} <span class="chip plain">${pl(calls(l), 'call')}</span>
       <button class="btn sm" data-act="open" data-id="${l.id}">${ACTIVE.includes(l.stage) ? 'Update' : 'Ledger'}</button></div>
@@ -154,13 +157,12 @@ function vToday(){
   <h3>Due today</h3>${listHtml(tod, over.length + fresh.length ? 'Nothing else is due today.' : "Today's work is finished.")}`;
 }
 function vLeads(){
-  const all = mine().filter(l => l.stage !== 'won');
-  const c = {}; all.forEach(l => c[l.badge] = (c[l.badge] || 0) + 1);
-  let a = all;
-  if (S.badgeF !== 'all') a = a.filter(l => l.badge === S.badgeF);
-  if (S.q) a = a.filter(l => (l.name + ' ' + l.mobile + ' ' + l.product + ' ' + l.no).toLowerCase().includes(S.q.toLowerCase()));
+  const base = mine().filter(l => l.stage !== 'won'), all = base.filter(l => l.badge !== 'junk');
+  const c = {}; base.forEach(l => c[l.badge] = (c[l.badge] || 0) + 1);
+  let a = S.badgeF === 'all' ? all : base.filter(l => l.badge === S.badgeF);
+  if (S.q) a = a.filter(l => (l.name + ' ' + l.mobile + ' ' + l.product + ' ' + l.no + ' ' + l.city).toLowerCase().includes(S.q.toLowerCase()));
   return `<h2>Leads</h2><p class="sub">Every lead is a prospect until the sale is closed. Once purchased, it moves to Customers. A new lead starts as Low and its badge rises with the call results.</p>
-  <div class="filters"><input id="q" placeholder="Name, number, product" value="${esc(S.q)}" aria-label="Search">${whoFilter()}</div>
+  <div class="filters"><input id="q" placeholder="Name, number, product, city" value="${esc(S.q)}" aria-label="Search">${whoFilter()}</div>
   <div class="filters"><button class="pill" data-act="bf" data-v="all" aria-pressed="${S.badgeF === 'all'}">All ${all.length}</button>
   ${Object.keys(BADGE).map(b => `<button class="pill" data-act="bf" data-v="${b}" aria-pressed="${S.badgeF === b}">${BADGE[b]} ${c[b] || 0}</button>`).join('')}</div>
   ${listHtml(a.sort((x, y) => (x.next || '9') < (y.next || '9') ? -1 : 1), 'No leads here yet. Use "+ New lead" to add one.')}`;
@@ -247,7 +249,7 @@ function vPerson0(u, own){
   const c = (a, k) => a.filter(x => x.out === k).length;
   const dayRows = [...Array(14)].map((_, i) => { const a = logs.filter(x => dAt(x.at) === -i), k = a.filter(x => CALLK.includes(x.out)); return {d: t0() - i * 864e5, i, calls: k.length, conn: k.filter(x => x.out !== 'na').length, na: c(a, 'na'), vb: c(a, 'vb'), vd: c(a, 'vd'), won: c(a, 'won')}; });
   const outs = Object.keys(OUT).map(k => ({k, n: c(logs, k)})), mx = Math.max(...outs.map(o => o.n), 1);
-  const bd = ['low','med','high','ni','cust'].map(g => ({g, n: L.filter(l => group(l) === g).length})), mx2 = Math.max(...bd.map(o => o.n), 1);
+  const bd = ['low','med','high','ni','junk','cust'].map(g => ({g, n: L.filter(l => group(l) === g).length})), mx2 = Math.max(...bd.map(o => o.n), 1);
   return `<h2>${own ? 'My report' : esc(u.name) + "'s report"}</h2><p class="sub">${own ? 'Your own work only' : ROLES[u.role] + '. Only ' + esc(u.name) + "'s work"}: days worked, calls made, follow-ups running and follow-ups overdue.${own ? ' This report cannot be downloaded.' : ''}</p>
   ${own ? '' : `<div class="filters">${teamSel()}</div>`}
   <div class="kpis">
@@ -286,7 +288,7 @@ function vTeam(){
   });
   const tot = k => rows.reduce((s, r) => s + r[k], 0);
   const bySrc = SRC_LIST.map(s => { const L = S.leads.filter(l => l.source === s); return {s, n: L.length, conn: L.filter(connected).length, vis: L.filter(l => l.visited).length, won: L.filter(l => l.stage === 'won').length}; });
-  const bd = ['low','med','high','ni','cust'].map(g => ({g, n: S.leads.filter(l => group(l) === g).length})), mx = Math.max(...bd.map(f => f.n), 1);
+  const bd = ['low','med','high','ni','junk','cust'].map(g => ({g, n: S.leads.filter(l => group(l) === g).length})), mx = Math.max(...bd.map(f => f.n), 1);
   const leak = S.leads.filter(l => ACTIVE.includes(l.stage) && l.next && (dStr(l.next) <= -3 || (calls(l) >= 4 && ['new','contacted'].includes(l.stage)))).sort((x, y) => x.next < y.next ? -1 : 1);
   return `<h2>Team report</h2><p class="sub">At a glance: who is calling how much, who holds how many leads, whose follow-ups are overdue and who is converting. Choose a name to open that person's full report. Only the owner sees this page.</p>
   <div class="filters">${teamSel()} <button class="btn sm" data-act="dl" data-v="all">Download all leads</button></div>
@@ -324,7 +326,7 @@ function revRow(l){
   <div class="act">${l.review === 'pending' ? (canOk(l) ? `<button class="btn sm" data-act="rok" data-id="${l.id}">Accept</button>` : `<span class="chip plain">Owner will check</span>`) : `<span class="chip ok">Accepted by ${esc(l.okByName || '')}</span>`}${canOk(l) ? ` <button class="btn sm" data-act="rre" data-id="${l.id}">Send back</button>` : ''} <button class="btn sm" data-act="open" data-id="${l.id}">Ledger</button></div></div>`;
 }
 function vReview(){
-  const C = S.leads.filter(l => ['lost','pool'].includes(l.stage) && l.review);
+  const C = S.leads.filter(l => ['lost','pool','junk'].includes(l.stage) && l.review);
   const pend = C.filter(l => l.review === 'pending'), ok = C.filter(l => l.review === 'ok'), sus = C.filter(l => flags(l).length);
   const re = S.leads.filter(l => l.logs.some(x => x.out === 'reopen'));
   const rl = a => `<div class="list">${a.length ? a.map(revRow).join('') : '<div class="empty">Nothing in this list.</div>'}</div>`;
@@ -337,7 +339,7 @@ function vReview(){
   </div>
   <h3>Who closed how many leads</h3>
   <div class="tbl"><table><thead><tr><th>Name</th><th class="n">Total leads</th><th class="n">Not interested</th><th class="n">No response</th><th class="n">Closed</th><th class="n">Red marks</th><th class="n">Sent back</th></tr></thead><tbody>
-  ${staff().map(u => { const L = S.leads.filter(l => l.owner === u.uid), n = s => L.filter(l => l.stage === s).length, cl = n('lost') + n('pool'), fl = L.filter(l => flags(l).length).length; return `<tr><td><b>${esc(u.name)}</b></td><td class="n">${L.length}</td><td class="n">${n('lost')}</td><td class="n">${n('pool')}</td><td class="n">${L.length ? Math.round(cl / L.length * 100) : 0}%</td><td class="n">${fl ? `<span class="chip bad">${fl}</span>` : 0}</td><td class="n">${re.filter(l => l.owner === u.uid).length}</td></tr>`; }).join('')}
+  ${staff().map(u => { const L = S.leads.filter(l => l.owner === u.uid), n = s => L.filter(l => l.stage === s).length, cl = n('lost') + n('pool') + n('junk'), fl = L.filter(l => flags(l).length).length; return `<tr><td><b>${esc(u.name)}</b></td><td class="n">${L.length}</td><td class="n">${n('lost')}</td><td class="n">${n('pool')}</td><td class="n">${L.length ? Math.round(cl / L.length * 100) : 0}%</td><td class="n">${fl ? `<span class="chip bad">${fl}</span>` : 0}</td><td class="n">${re.filter(l => l.owner === u.uid).length}</td></tr>`; }).join('')}
   </tbody></table></div>
   <h3>Awaiting review (${pend.length})</h3>${rl(pend)}
   <h3>Accepted (${ok.length})</h3>${rl(ok)}`;
@@ -347,6 +349,7 @@ const GROUPS = {
   med:{t:'Medium',d:'Spoke and received details or designs, but no visit yet. Campaign idea: new designs, reviews, invitation to the store.'},
   high:{t:'High',d:'Visit booked, visited or token paid. Campaign idea: an offer.'},
   ni:{t:'Not interested',d:'Said no, with the reason recorded. Campaign idea: a later offer, by reason.'},
+  junk:{t:'Junk',d:'Wrong numbers and people who never enquired. Keep them out of every campaign.'},
   cust:{t:'Customers',d:'Already purchased. For new collections and referrals; keep them out of lead ads.'}
 };
 function vData(){
@@ -459,7 +462,8 @@ function drawModal(){
     el.innerHTML = wrap('New lead', `<header><h2>New lead</h2>${X}</header>
     <p class="sub">Enter every enquiry here, wherever it came from. It starts with the badge Low.</p>
     <div class="fld"><label for="nName">Name</label><input id="nName" autocomplete="off"></div>
-    <div class="fld"><label for="nMob">Mobile (10 digits)</label><input id="nMob" inputmode="numeric" maxlength="10" autocomplete="off"></div>
+    <div class="fld"><label for="nMob">Mobile (10 digits)</label><input id="nMob" inputmode="numeric" autocomplete="off" placeholder="Type or paste the number"></div>
+    <div class="fld"><label for="nCity">City</label><input id="nCity" list="cityList" autocomplete="off" placeholder="Choose or type"><datalist id="cityList">${CITIES.map(x => `<option value="${x}">`).join('')}</datalist></div>
     <div class="grid2" style="gap:10px"><div class="fld"><label for="nSrc">Source</label><select id="nSrc">${SRC_LIST.map(s => `<option>${s}</option>`).join('')}</select></div>
     <div class="fld"><label for="nProd">Requirement</label><select id="nProd">${PRODUCTS.map(s => `<option>${s}</option>`).join('')}</select></div></div>
     <div class="grid2" style="gap:10px"><div class="fld"><label for="nBud">Budget (₹, optional)</label><input id="nBud" type="number" min="0"></div>
@@ -505,6 +509,7 @@ function drawModal(){
   if (form.mode === 'edit') right = `<h3 style="margin-top:0">Edit details</h3>
     <div class="fld"><label for="eName">Name</label><input id="eName" value="${esc(l.name)}"></div>
     <div class="fld"><label for="eProd">Requirement</label><select id="eProd">${PRODUCTS.concat(PRODUCTS.includes(l.product) ? [] : [l.product]).map(s => `<option ${s === l.product ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+    <div class="fld"><label for="eCity">City</label><input id="eCity" list="cityList2" value="${esc(l.city || '')}" autocomplete="off"><datalist id="cityList2">${CITIES.map(x => `<option value="${x}">`).join('')}</datalist></div>
     <div class="fld"><label for="eBud">Budget (₹)</label><input id="eBud" type="number" min="0" value="${l.budget || ''}"></div>
     <div class="fld"><label for="eSrc">Source</label><select id="eSrc">${SRC_LIST.concat(SRC_LIST.includes(l.source) ? [] : [l.source]).map(s => `<option ${s === l.source ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
     <div class="fld"><label for="eWa">Number on WhatsApp?</label><select id="eWa"><option value="">Not checked</option><option value="yes" ${l.wa === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${l.wa === 'no' ? 'selected' : ''}>No</option></select></div>
@@ -524,18 +529,18 @@ function drawModal(){
       ${form.out === 'na' && l.na >= 5 ? `<p class="hint bad">This is the 6th call with no answer. On saving, the lead moves to No response and leaves the daily calling list. It is not deleted, and the manager will review it.</p>` : ''}
       <p class="hint ${o && !ok ? 'bad' : ''}">${!o ? 'Please choose one result.' : ok ? '' : 'Please fill the required field to save.'}</p>
       <button class="btn gold" data-act="saveLog" ${ok ? '' : 'disabled'}>Save</button>`
-      : `<h3 style="margin-top:0">Status</h3><p>${l.stage === 'won' ? `Sale closed: <b>${inr(l.value)}</b>. Now in Customers.` : l.stage === 'lost' ? `Not interested. Reason: <b>${esc(l.reason)}</b>.` : l.stage === 'pool' ? `Called 6 times with no answer.` : `Handled by ${esc(l.ownerName)}.`}</p>
-        ${['lost','pool'].includes(l.stage) && canEdit(l) ? `<button class="btn" data-act="reopen">Send back to calling</button>` : ''}`}
+      : `<h3 style="margin-top:0">Status</h3><p>${l.stage === 'won' ? `Sale closed: <b>${inr(l.value)}</b>. Now in Customers.` : l.stage === 'lost' ? `Not interested. Reason: <b>${esc(l.reason)}</b>.` : l.stage === 'junk' ? `Marked as junk. It is out of the calling list.` : l.stage === 'pool' ? `Called 6 times with no answer.` : `Handled by ${esc(l.ownerName)}.`}</p>
+        ${['lost','pool','junk'].includes(l.stage) && canEdit(l) ? `<button class="btn" data-act="reopen">Send back to calling</button>` : ''}`}
       <h3>WhatsApp</h3>
       <div class="fld" style="margin-top:0"><label for="waTpl">Message</label><select id="waTpl">${Object.entries(TPL).map(([k, t]) => `<option value="${k}" ${k === (form.tpl || 'follow') ? 'selected' : ''}>${t.t}</option>`).join('')}</select></div>
       <textarea id="waTxt" rows="7" style="width:100%;margin-top:8px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 10px" aria-label="WhatsApp message text">${esc(fill(form.tpl || 'follow', l))}</textarea>
       <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm gold" data-act="waOpen">Open WhatsApp chat</button><button class="btn sm" data-act="waCopy">Copy message</button></div>`;
   el.innerHTML = wrap('Lead ledger', `<header><div><h2>${esc(l.name)}</h2>
     <div class="facts"><span>${esc(l.no)}</span><span>Mobile <b>${esc(l.mobile)}</b>${l.wa ? ` (WhatsApp: ${l.wa})` : ''}</span><span>${esc(l.source)}</span><span>${esc(l.product)}${l.budget ? ' · ' + inr(l.budget) : ''}</span></div></div>${X}</header>
-  <div class="facts">${badgeChip(l)} ${stageChip(l)} ${dueChip(l)} <span><b>${calls(l)}</b> calls</span><span>Entered <b>${fmt(l.created)}, ${tm(l.created)}</b> (${pl(age(l), 'day')} ago)</span>
+  <div class="facts">${badgeChip(l)} ${stageChip(l)} ${dueChip(l)} <span><b>${calls(l)}</b> calls</span>${l.city ? `<span>City <b>${esc(l.city)}</b></span>` : ''}<span>Entered <b>${fmt(l.created)}, ${tm(l.created)}</b> (${pl(age(l), 'day')} ago)</span>
     <span>First call: <b>${l.resp != null ? 'after ' + dur(l.resp) : worked(l) ? 'done' : 'pending'}</b></span></div>
   <div class="tools">
-    ${canEdit(l) && l.stage !== 'won' ? `<label class="meta" for="badgeSel">Badge</label><select id="badgeSel">${Object.keys(BADGE).map(b => `<option value="${b}" ${l.badge === b ? 'selected' : ''}>${BADGE[b]}</option>`).join('')}</select>` : ''}
+    ${canEdit(l) && l.stage !== 'won' ? `<label class="meta" for="badgeSel">Badge</label><select id="badgeSel">${['low','med','high','ni'].concat(l.badge === 'junk' ? ['junk'] : []).map(b => `<option value="${b}" ${l.badge === b ? 'selected' : ''}>${BADGE[b]}</option>`).join('')}</select>` : ''}
     ${isBoss() && active ? `<label class="meta" for="reassign">Handled by</label><select id="reassign">${staff().filter(u => u.active || u.uid === l.owner).map(u => `<option value="${u.uid}" ${u.uid === l.owner ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>` : `<span class="meta">Handled by <b>${esc(l.ownerName)}</b></span>`}
     ${canEdit(l) ? `<button class="btn sm" data-act="mode" data-v="edit">Edit details</button>` : ''}
     ${isOwner() ? `<button class="btn sm" data-act="mode" data-v="del">Delete</button>` : ''}
@@ -557,7 +562,7 @@ const upd = (l, data, entry) => { const d = Object.assign({updatedAt: Date.now()
 
 async function saveNew(){
   if (busy) return;
-  const name = $('#nName').value.trim(), mob = $('#nMob').value.replace(/\D/g, '');
+  const name = $('#nName').value.trim(), mob = mobOf($('#nMob').value);
   const err = t => { $('#nErr').textContent = t; };
   if (!name || mob.length !== 10) return err('Please enter the name and a 10-digit mobile number.');
   let ownerId = S.me.uid, ownerName = S.me.name;
@@ -568,7 +573,7 @@ async function saveNew(){
     if (ex.exists) { busy = false; return err('This number is already with ' + ex.data.ownerName + ' (' + ex.data.name + '). It cannot be added again.'); }
     const id = B.db.newId('leads'), now = Date.now();
     await B.db.counterTx('counters/leads', n => [
-      {path: 'leads/' + id, data: {no: 'DL-' + String(n).padStart(5, '0'), name, mobile: mob, wa: '', source: $('#nSrc').value, product: $('#nProd').value, budget: Number($('#nBud').value) || 0,
+      {path: 'leads/' + id, data: {no: 'DL-' + String(n).padStart(5, '0'), name, mobile: mob, wa: '', source: $('#nSrc').value, product: $('#nProd').value, city: $('#nCity').value.trim(), budget: Number($('#nBud').value) || 0,
         owner: ownerId, ownerName, stage: 'new', badge: 'low', created: now, createdBy: S.me.uid, createdByName: S.me.name, firstNote: $('#nNote').value.trim(), next: isoPlus(0), na: 0, resp: null,
         reason: '', value: 0, visited: false, review: '', okBy: '', okByName: '', log: {}, updatedAt: now}},
       {path: 'phones/' + mob, data: {leadId: id, owner: ownerId, ownerName, name, at: now}}
@@ -584,17 +589,18 @@ async function saveLog(){
   let msg = 'Saved.';
   if (out === 'na') { d.na = (l.na || 0) + 1; if (d.na >= 6) { d.stage = 'pool'; d.next = ''; d.review = isOwner() ? 'ok' : 'pending'; msg = 'Called 6 times. The lead has moved to No response and goes for review.'; } else { d.next = form.date; msg = 'Saved. The next call will appear on ' + fmtS(d.next) + '.'; } }
   else if (out === 'won') { d.stage = 'won'; d.value = Number(form.value); d.next = ''; msg = l.name + ' is now in Customers.'; }
+  else if (out === 'junk') { d.stage = 'junk'; d.badge = 'junk'; d.reason = 'Junk'; d.next = ''; d.review = isOwner() ? 'ok' : 'pending'; msg = 'Moved to Junk. It will not come up for calling again.'; }
   else if (out === 'lost') { d.stage = 'lost'; d.badge = 'ni'; d.reason = form.reason; d.next = ''; d.review = isOwner() ? 'ok' : 'pending'; msg = 'Badge set to Not interested. It goes for review.'; }
   else { d.na = 0; d.stage = o.stage; if (out === 'vd') d.visited = true; d.next = form.date; msg = 'Saved. Next follow-up on ' + fmtS(d.next) + '.';
     if (o.badge && RANK[o.badge] > (RANK[l.badge] ?? -1)) { d.badge = o.badge; msg = 'Saved. Badge is now ' + BADGE[o.badge] + '. Next follow-up on ' + fmtS(d.next) + '.'; } }
   if (d.review === 'ok') { d.okBy = S.me.uid; d.okByName = S.me.name; }
   const note = out === 'lost' ? form.reason + (form.note ? ' · ' + form.note : '') : form.note;
-  try { await upd(l, d, logEntry(out, note)); busy = false; M = {kind: 'wa', id: l.id, tpl: TPL_FOR[out], date: d.next ? fmtS(d.next) : ''}; render(); drawModal(); toast(msg); } catch (e) { fail(e); }
+  try { await upd(l, d, logEntry(out, note)); busy = false; M = TPL_FOR[out] ? {kind: 'wa', id: l.id, tpl: TPL_FOR[out], date: d.next ? fmtS(d.next) : ''} : null; render(); drawModal(); toast(msg); } catch (e) { fail(e); }
 }
 async function act1(fn, okMsg){ if (busy) return; busy = true; try { await fn(); busy = false; if (okMsg) toast(okMsg); } catch (e) { fail(e); } }
 function csvOf(a){
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  return ['Lead no,Name,Mobile,Badge,Stage,Requirement,Budget,Source,Handled by,Entered on,Next follow-up,Calls,Last remark,Reason,Bill'].concat(a.map(l => [l.no, l.name, l.mobile, l.stage === 'won' ? 'Customer' : BADGE[l.badge], STAGES[l.stage], l.product, l.budget || '', l.source, l.ownerName, iso(l.created), l.next || '', calls(l), (last(l) || {}).note || '', l.reason || '', l.value || ''].map(q).join(','))).join('\r\n');
+  return ['Lead no,Name,Mobile,City,Badge,Stage,Requirement,Budget,Source,Handled by,Entered on,Next follow-up,Calls,Last remark,Reason,Bill'].concat(a.map(l => [l.no, l.name, l.mobile, l.city || '', l.stage === 'won' ? 'Customer' : BADGE[l.badge], STAGES[l.stage], l.product, l.budget || '', l.source, l.ownerName, iso(l.created), l.next || '', calls(l), (last(l) || {}).note || '', l.reason || '', l.value || ''].map(q).join(','))).join('\r\n');
 }
 function download(name, text){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + text], {type: 'text/csv'})); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
 const synth = id => id + '-' + Math.random().toString(36).slice(2, 8) + '@' + (B.projectId || 'deeva-crm') + '.firebaseapp.com';
@@ -705,8 +711,8 @@ document.addEventListener('click', async e => {
   if (a === 'waCopy') { const el = $('#waTxt'); try { await navigator.clipboard.writeText(el.value); toast('Copied.'); } catch (x) { el.select(); toast('Selected. Please copy it.'); } return; }
   if (a === 'eSave' && l) {
     const nm = $('#eName').value.trim(); if (!nm) return;
-    const nd = {name: nm, product: $('#eProd').value, budget: Number($('#eBud').value) || 0, source: $('#eSrc').value, wa: $('#eWa').value};
-    const ch = Object.keys(nd).filter(k => nd[k] !== l[k]).map(k => ({name:'name', product:'requirement', budget:'budget', source:'source', wa:'WhatsApp check'}[k]));
+    const nd = {name: nm, product: $('#eProd').value, city: $('#eCity').value.trim(), budget: Number($('#eBud').value) || 0, source: $('#eSrc').value, wa: $('#eWa').value};
+    const ch = Object.keys(nd).filter(k => nd[k] !== l[k]).map(k => ({name:'name', product:'requirement', city:'city', budget:'budget', source:'source', wa:'WhatsApp check'}[k]));
     if (!ch.length) { form.mode = ''; return drawModal(); }
     return act1(async () => { await upd(l, nd, logEntry('edit', 'Changed: ' + ch.join(', '))); form.mode = ''; drawModal(); }, 'Changes saved and recorded in the ledger.');
   }
@@ -750,6 +756,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'nMob' || t.id === 'xMob') { const d = mobOf(t.value); if (d !== t.value) t.value = d; }
   if (SALES.input(t)) return;
   if (t.id === 'q') { S.q = t.value; render(); }
   else if (t.id === 'fDate') { form.date = t.value; const b = document.querySelector('[data-act="saveLog"]'); if (b) b.disabled = !t.value; }

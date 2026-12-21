@@ -120,6 +120,7 @@ td.n,th.n{text-align:right}
 .b-high{background:var(--brand);color:var(--brand-fg)}
 :root[data-theme="dark"] .b-high{background:var(--gold);color:#14261d}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .b-high{background:var(--gold);color:#14261d}}
+.b-junk{background:none;border:1px solid var(--line);color:var(--muted)}
 .b-ni{background:var(--bad-soft);color:var(--bad)}
 .pill small{font-weight:500;opacity:.75}
 a.btn{text-decoration:none;display:inline-block}

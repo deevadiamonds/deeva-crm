@@ -35,6 +35,10 @@ everyone sees their own report ("My report"), which cannot be downloaded.
   counts (today + next 7 days) and a "Show" choice: today, one date, next 7 days, worked on in the last 7 days.
 - Badge: new lead = Low; "details or designs shared" → Medium; visit booked / visited / token → High; Not interested → that
   badge (reason required). The badge only rises automatically; it can be changed by hand (logged).
+- Junk (21 Dec 2026): call result "Junk: wrong number or not an enquiry" → stage `junk`, badge `junk`, no date, no reason,
+  no WhatsApp sheet; leaves the calling lists, has its own pill in Leads and its own group in Customer data, goes to Review.
+- City (`city`, with suggestions) on new lead and edit; old Excel leads read it from `firstNote`. Pasted mobile numbers are
+  cleaned to the last 10 digits (`mobOf`).
 - 6 calls with no answer → stage `pool` (No response). `lost` / `pool` go to Review (`review: pending` → `ok`, or sent back).
   Red marks: never spoke yet Not interested, closed after 1 call, 6 calls within 5 days.
 - Speed: minutes from entry to first call counted in store hours 10:30–21:30 (`officeMin`), stored as `resp`.
