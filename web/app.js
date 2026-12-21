@@ -468,7 +468,7 @@ function drawModal(){
     <div class="fld"><label for="nProd">Requirement</label><select id="nProd">${PRODUCTS.map(s => `<option>${s}</option>`).join('')}</select></div></div>
     <div class="grid2" style="gap:10px"><div class="fld"><label for="nBud">Budget (₹, optional)</label><input id="nBud" type="number" min="0"></div>
     <div class="fld"><label for="nOwn">Handled by</label>${isBoss() ? `<select id="nOwn">${S.me.role === 'manager' ? `<option value="${S.me.uid}">${esc(S.me.name)}</option>` : ''}${staff().filter(u => u.active && u.uid !== S.me.uid).map(u => `<option value="${u.uid}">${esc(u.name)}</option>`).join('')}</select>` : `<input id="nOwnName" value="${esc(S.me.name)}" disabled>`}</div></div>
-    <div class="fld"><label for="nNote">First remark (optional)</label><input id="nNote" autocomplete="off"></div>
+    <p class="hint">Only enter the lead here. After calling, open the lead and save the call result with the remark, so that the call is counted.</p>
     <p class="hint bad" id="nErr"></p>
     <button class="btn gold" data-act="saveNew">Add lead</button>`, true);
     $('#nName').focus(); return;
@@ -574,7 +574,7 @@ async function saveNew(){
     const id = B.db.newId('leads'), now = Date.now();
     await B.db.counterTx('counters/leads', n => [
       {path: 'leads/' + id, data: {no: 'DL-' + String(n).padStart(5, '0'), name, mobile: mob, wa: '', source: $('#nSrc').value, product: $('#nProd').value, city: $('#nCity').value.trim(), budget: Number($('#nBud').value) || 0,
-        owner: ownerId, ownerName, stage: 'new', badge: 'low', created: now, createdBy: S.me.uid, createdByName: S.me.name, firstNote: $('#nNote').value.trim(), next: isoPlus(0), na: 0, resp: null,
+        owner: ownerId, ownerName, stage: 'new', badge: 'low', created: now, createdBy: S.me.uid, createdByName: S.me.name, firstNote: '', next: isoPlus(0), na: 0, resp: null,
         reason: '', value: 0, visited: false, review: '', okBy: '', okByName: '', log: {}, updatedAt: now}},
       {path: 'phones/' + mob, data: {leadId: id, owner: ownerId, ownerName, name, at: now}}
     ]);

@@ -30,6 +30,7 @@ everyone sees their own report ("My report"), which cannot be downloaded.
 
 ## How it works
 
+- The new-lead form has no remark box (owner, 21 Dec 2026: remarks typed there hid real calls); remarks go with a call result.
 - Every lead is entered by hand ("+ New lead"); one mobile number can exist once (`phones/{mobile}`).
 - A call cannot be saved without the next follow-up date; "Today" builds itself (overdue, new, due today). Day buttons with
   counts (today + next 7 days) and a "Show" choice: today, one date, next 7 days, worked on in the last 7 days.
