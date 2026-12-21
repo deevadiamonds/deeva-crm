@@ -69,6 +69,8 @@ everyone sees their own report ("My report"), which cannot be downloaded.
 
 - Performance points (`PTS`): call 1, spoke +2, new lead 2, visit booked 5, customer attended in store 10, token 10, sale 20,
   carat 10. Team report shows today and this month for everyone ("No work today" chip); each person sees own in My report.
+- "Work done on <date>" (`dayWork`): every entry of one day in time order (call result, remark, new lead, sale, next
+  follow-up) with a date picker; whole team at the top of Team report, one person in the person report / My report.
 - Team report "Why leads are being lost": leads that had reached Medium / High and are now Not interested (reason, last
   remark), and leads open 90+ days. Filter by executive.
 - Expenses tab is also the petty cash ledger: entry `kind` in / out, `from` petty / direct; running petty cash balance.

@@ -81,6 +81,7 @@ await login('payal','pass123');await act('tab','[data-v="mine"]');await p.waitFo
 // owner: team report, download, delete, templates, password reset, turn off
 await login('owner@test.in','secret1');
 ok((await T('#view')).includes('Team report')&&(await T('#view')).includes('Khushi'),'team report');
+ok((await T('#view')).includes('Work done on')&&(await T('#view')).includes('whole team')&&(await T('#view')).includes('Sale entered')&&(await T('#view')).includes('New lead entered'),'day work log for the whole team');
 ok((await T('#view')).includes('Performance points')&&(await T('#view')).includes('Why leads are being lost')&&(await T('#view')).includes('No work today'),'points and lost-lead tables');
 const [dl]=await Promise.all([p.waitForEvent('download'),act('dl','[data-v="all"]')]);const csv=fs.readFileSync(await dl.path(),'utf8');ok(csv.includes('Asha Verma')&&csv.includes('9000000001'),'owner download');
 await p.selectOption('#teamWho',{label:'Khushi'});ok((await T('#view')).includes("Khushi's report"),'person report');
