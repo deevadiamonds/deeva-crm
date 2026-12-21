@@ -783,5 +783,17 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && M) closeModal();
   if (e.key === 'Enter' && e.target.id === 'lPw') doSignIn();
 });
-setInterval(() => { if (S.phase === 'in' && !M && document.activeElement === document.body) render(); }, 60000);   /* keeps "late" and "pending" chips fresh */
+setInterval(() => { if (S.phase === 'in' && !M && document.activeElement === document.body) render(); }, 60000);
+/* a page left open (or added to the home screen) keeps the old files: look for a newer version and reload by itself */
+const CUR_V = ((/[?&]v=(\d+)/.exec((document.querySelector('script[src*="app.js"]') || {}).src || '')) || [])[1];
+async function checkVersion(){
+  if (!CUR_V || window.__fake || document.hidden) return;
+  try { const t = (await (await fetch('version.txt?t=' + Date.now(), {cache: 'no-store'})).text()).trim();
+    if (!/^\d+$/.test(t) || Number(t) <= Number(CUR_V)) return;
+    const ae = document.activeElement, typing = ae && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName) && ae.value;
+    if (M || typing) return toast('A new version of the app is ready. It will load when this form is closed.');
+    location.reload();
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', checkVersion); setInterval(checkVersion, 120000); setTimeout(checkVersion, 4000);   /* keeps "late" and "pending" chips fresh */
 })();

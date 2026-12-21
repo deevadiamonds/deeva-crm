@@ -105,4 +105,5 @@ were NOT imported (owner's decision).
 - `web/index.html` + `app.css` + `app.js` + `sales.js` (the app; talks only to `window.CRM_BACKEND`) + `backend.js` (Firebase adapter) + `config.js`.
 - `tools/fake-backend.js` + `web/_test.html` + `tools/test_flow.js`: `node tools/test_flow.js` → `PASS` (setup, logins, roles,
   isolation, badges, messages, review, reassign, sales tracker, incentive, targets, expenses, download, delete, password reset, phone width). Run after every change.
-- Bump `?v=` in `index.html` when `app.js` / `app.css` change, so phones load the new files.
+- Bump `?v=` in `index.html` AND the same number in `web/version.txt` whenever `app.js` / `sales.js` / `app.css` change. An open
+  page checks `version.txt` (on coming back to the app, and every 2 minutes) and reloads itself when the number is higher.
