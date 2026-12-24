@@ -76,6 +76,7 @@ function fail(e){ console.error(e); busy = false; toast(e && e.code === 'permiss
 
 /* ---------- lead helpers ---------- */
 const norm = (id, d) => Object.assign({id}, d, {city: d.city || ((/City: ([^.]+)\./.exec(d.firstNote || '') || [])[1] || ''), logs: Object.entries(d.log || {}).map(([k, v]) => Object.assign({k}, v)).sort((a, b) => a.at - b.at)});
+const CALLX = CALLK.concat(['lost', 'junk']);   /* every call made, also the ones that ended in Not interested or Junk */
 const calls = l => l.logs.filter(x => CALLK.includes(x.out)).length;
 const last = l => l.logs[l.logs.length - 1];
 function officeMin(a, b){ let m = 0; const d = new Date(a); d.setHours(0,0,0,0); for (; d <= b; d.setDate(d.getDate() + 1)) { const s = new Date(d); s.setHours(10,30); const e = new Date(d); e.setHours(21,30); const x = Math.max(a, s), y = Math.min(b, e); if (y > x) m += (y - x) / 6e4; } return Math.round(m); }
@@ -137,12 +138,14 @@ function vToday(){
   const fresh = a.filter(l => dStr(l.next) === 0 && !worked(l));
   const tod = a.filter(l => dStr(l.next) === 0 && worked(l));
   const up = a.filter(l => dStr(l.next) > 0 && dStr(l.next) <= 7).sort((x, y) => x.next < y.next ? -1 : 1);
-  const done = mine().reduce((s, l) => s + l.logs.filter(x => dAt(x.at) === 0 && CALLK.includes(x.out)).length, 0);
+  const tl = mine().flatMap(l => l.logs.filter(x => dAt(x.at) === 0)), done = tl.filter(x => CALLX.includes(x.out)).length, closed = tl.filter(x => x.out === 'lost' || x.out === 'junk').length;
+  const added = mine().filter(l => !l.imp && dAt(l.created) === 0).length, wu = isBoss() ? (S.users.find(u => u.uid === S.whoF) || null) : S.me;
   const view = S.tdView || 'today', day = S.tdDate || isoPlus(1), cnt = n => a.filter(l => l.next === isoPlus(n)).length;
   const strip = [...Array(8)].map((_, n) => `<button class="btn sm${(view === 'today' && n === 0) || (view === 'date' && day === isoPlus(n)) ? ' gold' : ''}" data-act="tdDay" data-v="${n === 0 ? '' : isoPlus(n)}">${n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : fmtS(isoPlus(n))} (${n === 0 ? over.length + fresh.length + tod.length : cnt(n)})</button>`).join('');
   const head = `<h2>Today's work</h2><p class="sub">This list builds itself. A call cannot be saved without the next follow-up date. Once a lead is updated it leaves today's list and appears on the day of its next follow-up.</p>
-  <div class="filters">${whoFilter()} <label for="tdView" class="meta">Show</label> <select id="tdView">${[['today', "Today's work"], ['date', 'One date'], ['next7', 'Next 7 days'], ['last7', 'Worked on in the last 7 days']].map(([k, t]) => `<option value="${k}" ${view === k ? 'selected' : ''}>${t}</option>`).join('')}</select>${view === 'date' ? ` <input id="tdDate" type="date" value="${day}" aria-label="Date">` : ''}</div>
+  <div class="filters">${whoFilter()} <label for="tdView" class="meta">Show</label> <select id="tdView">${[['today', "Today's work"], ['done', 'Work done today'], ['date', 'One date'], ['next7', 'Next 7 days'], ['last7', 'Worked on in the last 7 days']].map(([k, t]) => `<option value="${k}" ${view === k ? 'selected' : ''}>${t}</option>`).join('')}</select>${view === 'date' ? ` <input id="tdDate" type="date" value="${day}" aria-label="Date">` : ''}</div>
   <div class="filters">${strip}</div>`;
+  if (view === 'done') return head + dayWork(wu);
   if (view === 'date') { const L = a.filter(l => l.next === day); return head + `<h3>Follow-ups on ${fmtS(day)} (${L.length})</h3>${listHtml(L, 'No follow-up is set for this date.')}`; }
   if (view === 'next7') return head + `<h3>Next 7 days (${up.length})</h3>${listHtml(up, 'Nothing scheduled in the next 7 days.')}`;
   if (view === 'last7') { const L = mine().filter(l => l.logs.some(x => dAt(x.at) >= -6 && (CALLK.includes(x.out) || x.out === 'won' || x.out === 'lost'))).sort((x, y) => last(y).at - last(x).at); return head + `<h3>Worked on in the last 7 days (${L.length})</h3>${listHtml(L, 'No lead was worked on in the last 7 days.')}`; }
@@ -150,7 +153,8 @@ function vToday(){
     <div class="kpi bad"><b>${over.length}</b><span>Overdue follow-ups (do these first)</span></div>
     <div class="kpi"><b>${fresh.length}</b><span>New leads, first call pending</span></div>
     <div class="kpi"><b>${tod.length}</b><span>Follow-ups due today</span></div>
-    <div class="kpi ok"><b>${done}</b><span>Calls done today</span></div>
+    <button class="kpi ok" data-act="tdDone"><b>${done}</b><span>Calls done today${closed ? ' (' + closed + ' of them ended in Junk or Not interested)' : ''}. Press to see all</span></button>
+    <button class="kpi" data-act="tdDone"><b>${added}</b><span>Leads added today. Press to see all</span></button>
   </div>
   <h3>Overdue</h3>${listHtml(over, 'No overdue follow-ups.')}
   <h3>New leads: please call within 15 minutes</h3>${listHtml(fresh, 'No new lead is waiting.')}
@@ -185,11 +189,14 @@ function dayWork(u){
   });
   (S.sales || []).forEach(x => { if (x.createdAt && on(x.createdAt) && (!u || x.createdBy === u.uid || x.exec === u.uid)) E.push({at: x.createdAt, who: x.createdByName, sale: x, what: 'Sale entered (' + (x.execName || '') + ')', note: (x.cat || '') + ', ' + inr(x.net), k: 'sale'}); });
   E.sort((a, b) => a.at - b.at);
-  const calls = E.filter(e => CALLK.includes(e.k)), leadsN = new Set(E.filter(e => e.l).map(e => e.l.id)).size;
+  const calls = E.filter(e => CALLX.includes(e.k)), leadsN = new Set(E.filter(e => e.l).map(e => e.l.id)).size, main = e => CALLX.includes(e.k) || ['new', 'sale', 'won', 'reopen'].includes(e.k);
+  const by = {}; calls.forEach(e => by[e.what] = (by[e.what] || 0) + 1); const V = S.wkAll ? E : E.filter(main);
   return `<h3>Work done on ${fmtS(day)}${u ? '' : ': whole team'}</h3>
-  <div class="filters"><label for="wkDay" class="meta">Date</label> <input id="wkDay" type="date" value="${day}" max="${isoPlus(0)}"> <span class="meta"><b>${pl(leadsN, 'lead')}</b> worked on · <b>${pl(calls.length, 'call')}</b> · spoke to ${calls.filter(e => e.k !== 'na').length} · ${pl(E.filter(e => e.k === 'new').length, 'new lead')} · ${pl(E.filter(e => e.k === 'sale').length, 'sale')}</span></div>
-  <div class="tbl"><table><thead><tr><th>Time</th>${u ? '' : '<th>Name</th>'}<th>Customer</th><th>What was done</th><th>Remark</th><th>Next follow-up</th><th></th></tr></thead><tbody>
-  ${E.map(e => `<tr><td>${tm(e.at)}</td>${u ? '' : `<td>${esc(e.who || '')}</td>`}<td><b>${esc(e.l ? e.l.name : e.sale.name)}</b><br><span class="meta">${esc(e.l ? e.l.no : e.sale.no)}</span></td><td>${esc(e.what)}</td><td>${esc(e.note || '')}</td><td>${e.l && e.l.next && ACTIVE.includes(e.l.stage) ? fmtS(e.l.next) : '-'}</td><td>${e.l ? `<button class="btn sm" data-act="open" data-id="${e.l.id}">Open</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="7">No work was entered on this date.</td></tr>`}
+  <div class="filters"><label for="wkDay" class="meta">Date</label> <input id="wkDay" type="date" value="${day}" max="${isoPlus(0)}"> <select id="wkAll" aria-label="What to show"><option value="">Calls, new leads and sales</option><option value="1" ${S.wkAll ? 'selected' : ''}>Every entry</option></select></div>
+  <div class="kpis"><div class="kpi"><b>${E.filter(e => e.k === 'new').length}</b><span>Leads added</span></div><div class="kpi ok"><b>${calls.length}</b><span>Calls made, in all</span></div><div class="kpi"><b>${calls.filter(e => e.k !== 'na' && e.k !== 'junk').length}</b><span>Spoke to the customer</span></div><div class="kpi"><b>${leadsN}</b><span>Different leads worked on</span></div><div class="kpi"><b>${E.filter(e => e.k === 'sale').length}</b><span>Sales entered</span></div></div>
+  <div class="filters">${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="chip plain">${esc(k)}: <b>${n}</b></span>`).join('') || '<span class="meta">No calls were saved on this date.</span>'}</div>
+  <div class="tbl"><table><thead><tr><th>Time</th>${u ? '' : '<th>Name</th>'}<th>Customer</th><th>What was done</th><th>Remark</th><th>Badge now</th><th>Next follow-up</th><th></th></tr></thead><tbody>
+  ${V.map(e => `<tr><td>${tm(e.at)}</td>${u ? '' : `<td>${esc(e.who || '')}</td>`}<td><b>${esc(e.l ? e.l.name : e.sale.name)}</b><br><span class="meta">${esc(e.l ? e.l.no : e.sale.no)}</span></td><td>${esc(e.what)}</td><td>${esc(e.note || '')}</td><td>${e.l ? badgeChip(e.l) : ''}</td><td>${e.l && e.l.next && ACTIVE.includes(e.l.stage) ? fmtS(e.l.next) : '-'}</td><td>${e.l ? `<button class="btn sm" data-act="open" data-id="${e.l.id}">Open</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="8">No work was entered on this date.</td></tr>`}
   </tbody></table></div>`;
 }
 /* ---------- performance points ---------- */
@@ -198,7 +205,7 @@ const PTS_NOTE = 'Points: 1 for every call, 2 more when the customer was spoken 
 const m0 = () => { const d = new Date(t0()); d.setDate(1); return +d; };
 function pointsOf(u, test){
   const mine = x => byUser(x, u) && test(x.at), lg = S.leads.flatMap(l => l.logs.filter(mine).map(x => ({x, id: l.id})));
-  const n = k => lg.filter(o => o.x.out === k).length, calls = lg.filter(o => CALLK.includes(o.x.out)).length, spoke = lg.filter(o => CALLK.includes(o.x.out) && o.x.out !== 'na').length;
+  const n = k => lg.filter(o => o.x.out === k).length, calls = lg.filter(o => CALLX.includes(o.x.out)).length, spoke = lg.filter(o => CALLX.includes(o.x.out) && o.x.out !== 'na' && o.x.out !== 'junk').length;
   const worked = new Set(lg.filter(o => OUT[o.x.out]).map(o => o.id)).size, days = new Set(lg.map(o => dAt(o.x.at))).size;
   const nl = S.leads.filter(l => (l.createdBy === u.uid || (u.prevUids || []).includes(l.createdBy)) && test(l.created)).length;
   const sl = (S.sales || []).filter(x => x.exec === u.uid && !(x.ret && x.ret.kind === 'return') && test(+new Date(x.day + 'T12:00'))), ct = sl.reduce((t, x) => t + (Number(x.dWt) || 0), 0);
@@ -241,13 +248,13 @@ function lostTables(){
 }
 function vPerson0(u, own){
   const L = S.leads.filter(l => l.owner === u.uid), logs = L.flatMap(l => l.logs.filter(x => byUser(x, u)));
-  const cl = logs.filter(x => CALLK.includes(x.out)), sp = speed(L);
+  const cl = logs.filter(x => CALLX.includes(x.out)), sp = speed(L);
   const d30 = new Set(logs.filter(x => dAt(x.at) >= -29).map(x => dAt(x.at))).size;
   const act = L.filter(l => ACTIVE.includes(l.stage) && l.next);
   const over = act.filter(l => dStr(l.next) < 0), tod = act.filter(l => dStr(l.next) === 0), up = act.filter(l => dStr(l.next) > 0).sort((x, y) => x.next < y.next ? -1 : 1);
   const won = L.filter(l => l.stage === 'won'), sales = won.reduce((s, l) => s + (l.value || 0), 0);
   const c = (a, k) => a.filter(x => x.out === k).length;
-  const dayRows = [...Array(14)].map((_, i) => { const a = logs.filter(x => dAt(x.at) === -i), k = a.filter(x => CALLK.includes(x.out)); return {d: t0() - i * 864e5, i, calls: k.length, conn: k.filter(x => x.out !== 'na').length, na: c(a, 'na'), vb: c(a, 'vb'), vd: c(a, 'vd'), won: c(a, 'won')}; });
+  const dayRows = [...Array(14)].map((_, i) => { const a = logs.filter(x => dAt(x.at) === -i), k = a.filter(x => CALLX.includes(x.out)); return {d: t0() - i * 864e5, i, calls: k.length, conn: k.filter(x => x.out !== 'na').length, na: c(a, 'na'), vb: c(a, 'vb'), vd: c(a, 'vd'), won: c(a, 'won')}; });
   const outs = Object.keys(OUT).map(k => ({k, n: c(logs, k)})), mx = Math.max(...outs.map(o => o.n), 1);
   const bd = ['low','med','high','ni','junk','cust'].map(g => ({g, n: L.filter(l => group(l) === g).length})), mx2 = Math.max(...bd.map(o => o.n), 1);
   return `<h2>${own ? 'My report' : esc(u.name) + "'s report"}</h2><p class="sub">${own ? 'Your own work only' : ROLES[u.role] + '. Only ' + esc(u.name) + "'s work"}: days worked, calls made, follow-ups running and follow-ups overdue.${own ? ' This report cannot be downloaded.' : ''}</p>
@@ -281,7 +288,7 @@ function vTeam(){
   const pu = S.users.find(u => u.uid === S.teamWho);
   if (pu) return vPerson(pu, false);
   const rows = staff().map(u => {
-    const L = S.leads.filter(l => l.owner === u.uid), logs = L.flatMap(l => l.logs.filter(x => byUser(x, u) && CALLK.includes(x.out)));
+    const L = S.leads.filter(l => l.owner === u.uid), logs = L.flatMap(l => l.logs.filter(x => byUser(x, u) && CALLX.includes(x.out)));
     const won = L.filter(l => l.stage === 'won');
     return {u, total: L.length, newW: L.filter(l => dAt(l.created) >= -7).length, ct: logs.filter(x => dAt(x.at) === 0).length, c7: logs.filter(x => dAt(x.at) >= -7).length,
       over: L.filter(overdue).length, high: L.filter(l => group(l) === 'high').length, won: won.length, sales: won.reduce((s, l) => s + (l.value || 0), 0)};
@@ -696,6 +703,7 @@ document.addEventListener('click', async e => {
   if (a === 'new') { M = {kind: 'new'}; return drawModal(); }
   if (a === 'account') { M = {kind: 'account'}; return drawModal(); }
   if (a === 'bf') { S.badgeF = v; return render(); }
+  if (a === 'tdDone') { S.tdView = 'done'; S.wkDay = ''; render(); return scrollTo(0, 0); }
   if (a === 'tdDay') { if (v) { S.tdView = 'date'; S.tdDate = v; } else S.tdView = 'today'; return render(); }
   if (a === 'ask') { S.askQ = v; return render(); }
   if (a === 'person') { S.teamWho = v; render(); return scrollTo(0, 0); }
@@ -768,6 +776,7 @@ document.addEventListener('change', e => {
   if (SALES.change(t)) return;
   if (t.id === 'whoF') { S.whoF = t.value; render(); }
   else if (t.id === 'teamWho') { S.teamWho = t.value; render(); }
+  else if (t.id === 'wkAll') { S.wkAll = t.value; render(); }
   else if (t.id === 'wkDay') { if (t.value) { S.wkDay = t.value; render(); } }
   else if (t.id === 'tdView') { S.tdView = t.value; render(); }
   else if (t.id === 'tdDate') { if (t.value) { S.tdDate = t.value; render(); } }

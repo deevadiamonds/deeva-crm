@@ -133,3 +133,6 @@ main{min-height:60vh}
 .fld input:disabled{opacity:.7}
 .tbl select{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
 #acctBtn{font-weight:600}
+
+button.kpi{text-align:left;cursor:pointer;font:inherit;color:inherit;display:block;width:100%}
+button.kpi:hover{outline:2px solid var(--gold,#b98a2e)}
