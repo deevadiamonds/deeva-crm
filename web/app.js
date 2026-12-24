@@ -154,7 +154,7 @@ function vToday(){
     <div class="kpi"><b>${fresh.length}</b><span>New leads, first call pending</span></div>
     <div class="kpi"><b>${tod.length}</b><span>Follow-ups due today</span></div>
     <button class="kpi ok" data-act="tdDone"><b>${done}</b><span>Calls done today${closed ? ' (' + closed + ' of them ended in Junk or Not interested)' : ''}. Press to see all</span></button>
-    <button class="kpi" data-act="tdDone"><b>${added}</b><span>Leads added today. Press to see all</span></button>
+    <button class="kpi" data-act="tdDone" data-v="new"><b>${added}</b><span>Leads added today. Press to see them</span></button>
   </div>
   <h3>Overdue</h3>${listHtml(over, 'No overdue follow-ups.')}
   <h3>New leads: please call within 15 minutes</h3>${listHtml(fresh, 'No new lead is waiting.')}
@@ -182,22 +182,27 @@ const teamSel = () => `<label for="teamWho" class="meta">Report of</label> <sele
 const vPerson = (u, own) => vPerson0(u, own) + dayWork(u) + pointsCard(u) + SALES.mine(u);
 /* everything done on one day, entry by entry: for one person, or (u = null) for the whole team */
 function dayWork(u){
-  const day = S.wkDay || isoPlus(0), on = ms => iso(ms) === day, E = [];
+  const day = S.wkDay || isoPlus(0), on = ms => iso(ms) === day, G = {}, order = [];
+  const put = (l, e) => { if (!G[l.id]) { G[l.id] = {l, e: []}; order.push(l.id); } G[l.id].e.push(e); };
   S.leads.forEach(l => {
-    l.logs.forEach(x => { if (on(x.at) && (!u || byUser(x, u))) E.push({at: x.at, who: x.name, l, what: ot(x.out), note: x.note, k: x.out}); });
-    if (!l.imp && on(l.created) && (!u || l.createdBy === u.uid || (u.prevUids || []).includes(l.createdBy))) E.push({at: l.created, who: l.createdByName, l, what: 'New lead entered', note: l.firstNote, k: 'new'});
+    if (!l.imp && on(l.created) && (!u || l.createdBy === u.uid || (u.prevUids || []).includes(l.createdBy))) put(l, {at: l.created, who: l.createdByName, k: 'new', what: 'New lead added', note: l.firstNote});
+    l.logs.forEach(x => { if (on(x.at) && CALLX.includes(x.out) && (!u || byUser(x, u))) put(l, {at: x.at, who: x.name, k: x.out, what: ot(x.out), note: x.note}); });
   });
-  (S.sales || []).forEach(x => { if (x.createdAt && on(x.createdAt) && (!u || x.createdBy === u.uid || x.exec === u.uid)) E.push({at: x.createdAt, who: x.createdByName, sale: x, what: 'Sale entered (' + (x.execName || '') + ')', note: (x.cat || '') + ', ' + inr(x.net), k: 'sale'}); });
-  E.sort((a, b) => a.at - b.at);
-  const calls = E.filter(e => CALLX.includes(e.k)), leadsN = new Set(E.filter(e => e.l).map(e => e.l.id)).size, main = e => CALLX.includes(e.k) || ['new', 'sale', 'won', 'reopen'].includes(e.k);
-  const by = {}; calls.forEach(e => by[e.what] = (by[e.what] || 0) + 1); const V = S.wkAll ? E : E.filter(main);
-  return `<h3>Work done on ${fmtS(day)}${u ? '' : ': whole team'}</h3>
-  <div class="filters"><label for="wkDay" class="meta">Date</label> <input id="wkDay" type="date" value="${day}" max="${isoPlus(0)}"> <select id="wkAll" aria-label="What to show"><option value="">Calls, new leads and sales</option><option value="1" ${S.wkAll ? 'selected' : ''}>Every entry</option></select></div>
-  <div class="kpis"><div class="kpi"><b>${E.filter(e => e.k === 'new').length}</b><span>Leads added</span></div><div class="kpi ok"><b>${calls.length}</b><span>Calls made, in all</span></div><div class="kpi"><b>${calls.filter(e => e.k !== 'na' && e.k !== 'junk').length}</b><span>Spoke to the customer</span></div><div class="kpi"><b>${leadsN}</b><span>Different leads worked on</span></div><div class="kpi"><b>${E.filter(e => e.k === 'sale').length}</b><span>Sales entered</span></div></div>
-  <div class="filters">${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="chip plain">${esc(k)}: <b>${n}</b></span>`).join('') || '<span class="meta">No calls were saved on this date.</span>'}</div>
-  <div class="tbl"><table><thead><tr><th>Time</th>${u ? '' : '<th>Name</th>'}<th>Customer</th><th>What was done</th><th>Remark</th><th>Badge now</th><th>Next follow-up</th><th></th></tr></thead><tbody>
-  ${V.map(e => `<tr><td>${tm(e.at)}</td>${u ? '' : `<td>${esc(e.who || '')}</td>`}<td><b>${esc(e.l ? e.l.name : e.sale.name)}</b><br><span class="meta">${esc(e.l ? e.l.no : e.sale.no)}</span></td><td>${esc(e.what)}</td><td>${esc(e.note || '')}</td><td>${e.l ? badgeChip(e.l) : ''}</td><td>${e.l && e.l.next && ACTIVE.includes(e.l.stage) ? fmtS(e.l.next) : '-'}</td><td>${e.l ? `<button class="btn sm" data-act="open" data-id="${e.l.id}">Open</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="8">No work was entered on this date.</td></tr>`}
-  </tbody></table></div>`;
+  const A = order.map(id => G[id]), E = A.flatMap(g => g.e), calls = E.filter(e => e.k !== 'new'), n = k => E.filter(e => e.k === k).length;
+  const fwd = calls.filter(e => e.k !== 'junk' && e.k !== 'lost').length, f = S.wkF || '';
+  const keys = Object.keys(OUT).filter(k => n(k)).sort((a, b) => n(b) - n(a));
+  const pill = (k, t, c) => `<button class="pill" data-act="wkF" data-v="${k}" aria-pressed="${f === k}">${t} <b>${c}</b></button>`;
+  const V = A.filter(g => !f || g.e.some(e => e.k === f)).sort((a, b) => b.e[b.e.length - 1].at - a.e[a.e.length - 1].at);
+  const sales = (S.sales || []).filter(x => x.createdAt && on(x.createdAt) && (!u || x.createdBy === u.uid || x.exec === u.uid));
+  return `<h3>Work done on ${fmtS(day)}${u ? ': ' + esc(u.name) : ': whole team'}</h3>
+  <div class="filters"><label for="wkDay" class="meta">Date</label> <input id="wkDay" type="date" value="${day}" max="${isoPlus(0)}"></div>
+  <div class="box"><b style="font-size:26px">${calls.length}</b> <b>calls done</b><br>${fwd} carried forward to a next date · ${n('junk')} went to Junk · ${n('lost')} Not interested${n('new') ? `<br>${pl(n('new'), 'new lead')} added` : ''}${sales.length ? `<br>${pl(sales.length, 'sale')} entered: ${sales.map(x => esc(x.name) + ' ' + inr(x.net)).join(', ')}` : ''}</div>
+  <p class="sub">Press a result to see only those customers.</p>
+  <div class="filters">${pill('', 'All calls', calls.length)}${keys.map(k => pill(k, ot(k), n(k))).join('')}${n('new') ? pill('new', 'New leads added', n('new')) : ''}</div>
+  <div class="list">${V.map(g => { const l = g.l, open = ACTIVE.includes(l.stage) && l.next;
+    return `<div class="row"><div><div class="nm">${esc(l.name)} ${badgeChip(l)}</div><div class="meta">${esc(l.no)}${l.city ? ' · ' + esc(l.city) : ''}${u ? '' : ' · ' + esc(l.ownerName)}</div></div>
+    <div class="note">${g.e.map(e => `<b>${esc(e.what)}</b> <span class="meta">saved at ${tm(e.at)}${u || !e.who ? '' : ' by ' + esc(e.who)}</span>${e.note ? '<br>' + esc(e.note) : ''}`).join('<br>')}<br><span class="meta">${open ? 'Next follow-up: <b>' + fmtS(l.next) + '</b>' : l.stage === 'won' ? 'Purchased' : 'Closed: ' + (STAGES[l.stage] || '')}</span></div>
+    <div class="act"><button class="btn sm" data-act="open" data-id="${l.id}">Open ledger</button></div></div>`; }).join('') || `<div class="row"><div class="meta">Nothing here for this date.</div></div>`}</div>`;
 }
 /* ---------- performance points ---------- */
 const PTS = {call: 1, spoke: 2, lead: 2, vb: 5, vd: 10, tk: 10, sale: 20, carat: 10};
@@ -673,7 +678,7 @@ function startWatch(){
 }
 let meUnsub = null, watchRole = '';
 B.auth.onChange(async u => {
-  S.auth = u; stopWatch(); if (meUnsub) { meUnsub(); meUnsub = null; } S.me = null; S.leads = []; S.users = []; watchRole = ''; M = null; S.q = ''; S.badgeF = 'all'; S.whoF = 'all'; S.teamWho = 'all'; S.dataG = ''; S.askQ = ''; S.tdView = 'today'; S.tdDate = ''; S.wkDay = ''; SALES.reset();
+  S.auth = u; stopWatch(); if (meUnsub) { meUnsub(); meUnsub = null; } S.me = null; S.leads = []; S.users = []; watchRole = ''; M = null; S.q = ''; S.badgeF = 'all'; S.whoF = 'all'; S.teamWho = 'all'; S.dataG = ''; S.askQ = ''; S.tdView = 'today'; S.tdDate = ''; S.wkDay = ''; S.wkF = ''; SALES.reset();
   $('#app').innerHTML = '';
   if (!u) { S.phase = 'loading'; render(); try { const a = await B.db.get('config/admin'); S.phase = a.exists ? 'login' : 'setup'; } catch (e) { S.phase = 'login'; } return render(); }
   S.phase = 'loading'; render();
@@ -703,7 +708,8 @@ document.addEventListener('click', async e => {
   if (a === 'new') { M = {kind: 'new'}; return drawModal(); }
   if (a === 'account') { M = {kind: 'account'}; return drawModal(); }
   if (a === 'bf') { S.badgeF = v; return render(); }
-  if (a === 'tdDone') { S.tdView = 'done'; S.wkDay = ''; render(); return scrollTo(0, 0); }
+  if (a === 'wkF') { S.wkF = v; return render(); }
+  if (a === 'tdDone') { S.tdView = 'done'; S.wkDay = ''; S.wkF = v || ''; render(); return scrollTo(0, 0); }
   if (a === 'tdDay') { if (v) { S.tdView = 'date'; S.tdDate = v; } else S.tdView = 'today'; return render(); }
   if (a === 'ask') { S.askQ = v; return render(); }
   if (a === 'person') { S.teamWho = v; render(); return scrollTo(0, 0); }
@@ -776,7 +782,6 @@ document.addEventListener('change', e => {
   if (SALES.change(t)) return;
   if (t.id === 'whoF') { S.whoF = t.value; render(); }
   else if (t.id === 'teamWho') { S.teamWho = t.value; render(); }
-  else if (t.id === 'wkAll') { S.wkAll = t.value; render(); }
   else if (t.id === 'wkDay') { if (t.value) { S.wkDay = t.value; render(); } }
   else if (t.id === 'tdView') { S.tdView = t.value; render(); }
   else if (t.id === 'tdDate') { if (t.value) { S.tdDate = t.value; render(); } }

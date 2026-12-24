@@ -76,7 +76,8 @@ everyone sees their own report ("My report"), which cannot be downloaded.
   carat 10. Team report shows today and this month for everyone ("No work today" chip); each person sees own in My report.
 - Calls are counted with `CALLX` (call results + Not interested + Junk) in Today, the day log, points and reports (owner, 24 Dec
   2026: a call that ends in junk is still a call). Today's "Calls done today" and "Leads added today" tiles open the day log
-  (`tdView = 'done'`), which has totals, a count per result, and the badge now.
+  (`tdView = 'done'`). Day log (owner, 24 Dec: keep it simple): ONE total of calls with its split (carried forward / junk /
+  not interested), result pills that filter, and one card per customer (result, remark, time saved, next follow-up). No tables.
 - "Work done on <date>" (`dayWork`): every entry of one day in time order (call result, remark, new lead, sale, next
   follow-up) with a date picker; whole team at the top of Team report, one person in the person report / My report.
 - Team report "Why leads are being lost": leads that had reached Medium / High and are now Not interested (reason, last
